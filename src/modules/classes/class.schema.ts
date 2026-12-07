@@ -1,0 +1,31 @@
+import { z } from "zod";
+
+export const createClassSchema = z.object({
+  scheduledAt: z.coerce.date(),
+  coachMembershipId: z.string().uuid(),
+  title: z.string().optional(),
+});
+
+export type CreateClassInput = z.infer<typeof createClassSchema>;
+
+const wodPartMovementSchema = z.object({
+  movementId: z.string().uuid(),
+  order: z.number().int().positive(),
+  note: z.string().optional(),
+});
+
+const wodPartSchema = z.object({
+  order: z.number().int().positive(),
+  scoreType: z.enum(["FOR_TIME", "AMRAP", "MAX_LOAD", "EMOM", "ROUNDS_REPS"]),
+  scheme: z.string().min(1),
+  timeCapSeconds: z.number().int().positive().optional(),
+  movements: z.array(wodPartMovementSchema).min(1),
+});
+
+export const createWodSchema = z.object({
+  title: z.string().optional(),
+  notes: z.string().optional(),
+  parts: z.array(wodPartSchema).min(1),
+});
+
+export type CreateWodInput = z.infer<typeof createWodSchema>;

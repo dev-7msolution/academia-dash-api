@@ -1,0 +1,1094 @@
+openapi: 3.0.3
+info:
+  title: Dashboard Cross API
+  version: 0.1.0
+  license:
+    name: UNLICENSED
+  description: |
+    API para gestão de boxes de CrossFit: donos de box, coaches e alunos,
+    com check-in, WOD do dia, lançamento de resultado e ranking (por aula e
+    mensal, separado por categoria Rx/Scaled).
+
+    ## Autenticação
+    Todas as rotas (exceto `/auth/register` e `/auth/login`) exigem um JWT
+    no header `Authorization: Bearer <token>`, obtido no login.
+
+    ## Papéis e multi-tenancy
+    - Um usuário pode ser **owner** de vários boxes (`Box.ownerId`).
+    - Dentro de um box, um usuário tem um ou mais `BoxMembership` com papel
+      `COACH` e/ou `STUDENT` (ex: um coach que também treina tem as duas
+      linhas). Tanto `COACH` quanto `STUDENT` podem estar em **vários
+      boxes de donos diferentes** — comum tanto pra profissionais que
+      atendem mais de um box quanto pra alunos TotalPass/Gympass.
+    - A posse do box (`OWNER`) não é um `BoxMembership` — é só
+      `Box.ownerId`.
+
+    ## Erros
+    Toda resposta de erro segue o formato `{ "message": string, "issues"?: [...] }`.
+    `issues` só aparece em erros de validação (400, vindos do Zod).
+servers:
+  - url: http://localhost:3000
+    description: Ambiente local de desenvolvimento
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+    description: Registro, login e healthcheck
+  - name: Users
+    description: Perfil do usuário autenticado
+  - name: Boxes
+    description: Criação e listagem de boxes (multi-tenant; um owner pode ter vários)
+  - name: Memberships
+    description: Papéis (coach/aluno) de usuários dentro de um box
+  - name: Movements
+    description: Catálogo global de movimentos e customizados por box
+  - name: Classes
+    description: Aulas (ClassOccurrence) e o WOD de cada uma
+  - name: Checkins
+    description: Confirmação de presença do aluno numa aula
+  - name: Results
+    description: Resultado do aluno numa parte do WOD
+  - name: Ranking
+    description: Ranking por aula e ranking mensal, separados por categoria
+  - name: Integrations
+    description: "Integrações com sistemas externos (ex: NextFit) por box"
+
+paths:
+  /health:
+    get:
+      tags: [Auth]
+      operationId: getHealth
+      summary: Healthcheck
+      security: []
+      responses:
+        "200":
+          description: API no ar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: registerUser
+      summary: Cria um novo usuário
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: { type: string, minLength: 2 }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 6 }
+      responses:
+        "201":
+          description: Usuário criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserPublic" }
+        "409":
+          description: E-mail já cadastrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: loginUser
+      summary: Autentica e retorna um JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 6 }
+      responses:
+        "200":
+          description: Login efetuado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/UserPublic" }
+                  token: { type: string, description: "JWT — usar como Bearer token" }
+        "401":
+          description: Credenciais inválidas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
+  /users/me:
+    get:
+      tags: [Users]
+      operationId: getMyProfile
+      summary: Dados do usuário autenticado
+      responses:
+        "200":
+          description: Perfil do usuário
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /boxes:
+    post:
+      tags: [Boxes]
+      operationId: createBox
+      summary: Cria um box (quem cria vira owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 2 }
+      responses:
+        "201":
+          description: Box criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Box" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+    get:
+      tags: [Boxes]
+      operationId: listMyBoxes
+      summary: Lista os boxes do usuário autenticado (como owner, coach ou aluno)
+      responses:
+        "200":
+          description: Lista de boxes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BoxWithRole" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /boxes/{boxId}:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    get:
+      tags: [Boxes]
+      operationId: getBox
+      summary: Detalhe de um box
+      description: Requer que o usuário seja owner, coach ou aluno deste box.
+      responses:
+        "200":
+          description: Box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BoxWithRole" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /boxes/{boxId}/members:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    post:
+      tags: [Memberships]
+      operationId: addBoxMember
+      summary: Adiciona um membro (coach ou aluno) ao box
+      description: |
+        Apenas o **owner** do box pode chamar esta rota. O usuário já deve
+        existir (`POST /auth/register`). É assim que o próprio owner se
+        adiciona como aluno, caso também treine.
+
+        Regras de negócio aplicadas:
+        - Mesmo usuário pode ter papéis `COACH` **e** `STUDENT` no mesmo box
+          (duas chamadas, uma por papel).
+        - Sem restrição de "um box só": a mesma pessoa pode ser coach e/ou
+          aluno em vários boxes de donos diferentes. 409 só ocorre se
+          tentar duplicar o mesmo papel no mesmo box.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email, description: "E-mail de um usuário já registrado" }
+                role: { type: string, enum: [COACH, STUDENT] }
+      responses:
+        "201":
+          description: Membership criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Membership" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Quem chama não é owner deste box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Nenhum usuário cadastrado com este e-mail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Usuário já possui este papel neste box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+    get:
+      tags: [Memberships]
+      operationId: listBoxMembers
+      summary: Lista os membros do box
+      description: Apenas o owner do box pode chamar esta rota.
+      responses:
+        "200":
+          description: Lista de memberships
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Membership" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /boxes/{boxId}/members/{membershipId}:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - name: membershipId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [Memberships]
+      operationId: removeBoxMember
+      summary: Remove um membro do box
+      description: Apenas o owner do box pode chamar esta rota.
+      responses:
+        "204": { description: Removido }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /movements:
+    get:
+      tags: [Movements]
+      operationId: listGlobalMovements
+      summary: Catálogo global de movimentos (seedado)
+      responses:
+        "200":
+          description: Lista de movimentos globais
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Movement" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /boxes/{boxId}/movements:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    get:
+      tags: [Movements]
+      operationId: listBoxMovements
+      summary: Movimentos disponíveis para o box (catálogo global + customizados do box)
+      description: Use esta rota (e não `GET /movements`) ao montar o seletor de movimentos de um WOD.
+      responses:
+        "200":
+          description: Lista combinada
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Movement" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Movements]
+      operationId: createBoxMovement
+      summary: Cria um movimento customizado para o box
+      description: |
+        Apenas owner ou coach do box. O nome só precisa ser único **dentro
+        do box** — dois boxes diferentes podem ter movimentos customizados
+        com o mesmo nome.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 2 }
+                category:
+                  type: string
+                  enum: [GYMNASTICS, WEIGHTLIFTING, MONOSTRUCTURAL, OTHER]
+                  default: OTHER
+      responses:
+        "201":
+          description: Movimento criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Movement" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: Já existe um movimento com este nome neste box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
+  /boxes/{boxId}/classes:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    post:
+      tags: [Classes]
+      operationId: createClass
+      summary: Cria uma aula (ClassOccurrence)
+      description: Apenas owner ou coach do box. `coachMembershipId` deve ser um membership com papel `COACH` deste box.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scheduledAt, coachMembershipId]
+              properties:
+                scheduledAt: { type: string, format: date-time }
+                coachMembershipId: { type: string, format: uuid }
+                title:
+                  type: string
+                  description: "Opcional — útil quando o box tem mais de uma aula no mesmo horário (salas/modalidades diferentes)"
+      responses:
+        "201":
+          description: Aula criada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassOccurrence" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+    get:
+      tags: [Classes]
+      operationId: listClasses
+      summary: Lista as aulas do box
+      description: Owner, coach ou aluno do box.
+      responses:
+        "200":
+          description: Lista de aulas, mais recentes primeiro
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ClassOccurrenceSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /boxes/{boxId}/classes/{classId}:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - $ref: "#/components/parameters/classId"
+    get:
+      tags: [Classes]
+      operationId: getClass
+      summary: Detalhe de uma aula, com o WOD completo (partes e movimentos)
+      responses:
+        "200":
+          description: Aula com WOD
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassOccurrenceDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /boxes/{boxId}/classes/{classId}/wod:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - $ref: "#/components/parameters/classId"
+    post:
+      tags: [Classes]
+      operationId: createWod
+      summary: Cria o WOD de uma aula (uma vez só — a aula já não pode ter WOD)
+      description: |
+        Apenas owner ou coach do box. O WOD pertence à aula (1 aula = 0 ou 1
+        WOD) — cada horário pode treinar algo diferente, mesmo no mesmo dia.
+
+        `scoreType` de cada parte decide qual campo do resultado é
+        obrigatório depois, em `POST /checkins/{checkinId}/results`:
+        - `FOR_TIME` → `valueSeconds`
+        - `AMRAP` / `ROUNDS_REPS` / `EMOM` → `valueReps`
+        - `MAX_LOAD` → `valueLoad`
+
+        `timeCapSeconds` é apenas informativo (exibição/controle da aula);
+        não há tratamento especial de quem não termina dentro do cap — o
+        aluno lança o valor que fez normalmente.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateWodInput" }
+      responses:
+        "201":
+          description: WOD criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WodDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Esta aula já possui um WOD cadastrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
+  /boxes/{boxId}/classes/{classId}/checkins:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - $ref: "#/components/parameters/classId"
+    post:
+      tags: [Checkins]
+      operationId: createCheckin
+      summary: Check-in do próprio usuário na aula
+      description: |
+        O usuário autenticado precisa ter um `BoxMembership` com papel
+        `STUDENT` neste box (inclusive um owner/coach que também treina).
+        Um usuário só pode check-in uma vez por aula (409 se repetir).
+      responses:
+        "201":
+          description: Check-in registrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Checkin" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Usuário não é aluno deste box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Check-in já realizado para esta aula
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    get:
+      tags: [Checkins]
+      operationId: listCheckins
+      summary: Lista check-ins da aula (com resultado, se houver)
+      description: Owner, coach ou aluno do box.
+      parameters:
+        - name: origem
+          in: query
+          required: false
+          description: "Filtra por canal de origem do check-in sincronizado (ex: Gympass, TotalPass, AppAluno). Sem efeito em check-ins nativos."
+          schema: { type: string }
+      responses:
+        "200":
+          description: Lista de check-ins
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Checkin" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /boxes/{boxId}/checkins/summary:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    get:
+      tags: [Checkins]
+      operationId: getCheckinChannelSummary
+      summary: Resumo de check-ins do mês por canal (Gympass, TotalPass, app nativo, etc.)
+      description: |
+        Owner, coach ou aluno do box. Soma os check-ins de todas as aulas do
+        box no mês, separados por `nextfitOrigem` e por `nextfitTipo` — útil
+        pra entender de onde vêm os alunos (app próprio vs. parceiros).
+        Sem `month`, usa o mês atual.
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}$", example: "2026-12" }
+      responses:
+        "200":
+          description: Resumo por canal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckinChannelSummary" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "400":
+          description: Parâmetro month fora do formato YYYY-MM
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /checkins/{checkinId}/results:
+    parameters:
+      - name: checkinId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      tags: [Results]
+      operationId: createResult
+      summary: Lança o resultado do próprio check-in
+      description: |
+        Só quem é dono do check-in pode lançar seu resultado (403 caso
+        contrário). Falha com 409 se já existir resultado — use `PATCH`
+        para corrigir. `wodPartId` precisa pertencer ao WOD da aula deste
+        check-in, e o campo normalizado exigido depende do `scoreType` da
+        parte (ver `POST .../wod`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpsertResultInput" }
+      responses:
+        "201":
+          description: Resultado criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Result" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Check-in não pertence ao usuário autenticado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Resultado já lançado para este check-in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400":
+          description: Dados inválidos, ou falta o campo exigido pelo scoreType da parte
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    patch:
+      tags: [Results]
+      operationId: updateResult
+      summary: Corrige o resultado já lançado do próprio check-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpsertResultInput" }
+      responses:
+        "200":
+          description: Resultado atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Result" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: Check-in não pertence ao usuário autenticado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Check-in não existe, ou ainda não tem resultado lançado (use POST)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400":
+          description: Dados inválidos, ou falta o campo exigido pelo scoreType da parte
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /boxes/{boxId}/classes/{classId}/ranking:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - $ref: "#/components/parameters/classId"
+    get:
+      tags: [Ranking]
+      operationId: getClassRanking
+      summary: Ranking da aula, por parte do WOD, separado por categoria (Rx/Scaled)
+      description: |
+        Ordenação por `scoreType` da parte: `FOR_TIME` → menor tempo
+        primeiro; `MAX_LOAD` → maior carga primeiro; `AMRAP`/`ROUNDS_REPS`/
+        `EMOM` → mais reps primeiro. `points` de cada posição = (nº de
+        participantes naquela categoria) − posição + 1.
+      responses:
+        "200":
+          description: Ranking da aula
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassRankingResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /boxes/{boxId}/ranking:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    get:
+      tags: [Ranking]
+      operationId: getMonthlyRanking
+      summary: Ranking geral do box no mês, por categoria (Rx/Scaled)
+      description: |
+        Soma os `points` de cada resultado do aluno em todas as aulas do
+        mês (mesma fórmula do ranking por aula). Sem `month`, usa o mês
+        atual.
+      parameters:
+        - name: month
+          in: query
+          required: false
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}$", example: "2026-12" }
+      responses:
+        "200":
+          description: Ranking mensal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MonthlyRankingResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "400":
+          description: Parâmetro month fora do formato YYYY-MM
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /boxes/{boxId}/integrations/nextfit:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    put:
+      tags: [Integrations]
+      operationId: connectNextfit
+      summary: Conecta (ou substitui) a API key do NextFit para este box
+      description: |
+        Apenas o owner do box. A API key é armazenada criptografada em
+        repouso (AES-256-GCM) e **nunca** é retornada por nenhuma rota —
+        nem esta, nem `GET /boxes`. Use `GET .../integrations/nextfit`
+        para saber apenas se está conectado.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [apiKey]
+              properties:
+                apiKey:
+                  type: string
+                  minLength: 10
+                  description: "API key gerada no painel do NextFit (Loja → API Next Fit)"
+      responses:
+        "201":
+          description: Conectado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NextfitConnectionStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+    get:
+      tags: [Integrations]
+      operationId: getNextfitStatus
+      summary: Verifica se o box tem uma API key do NextFit configurada
+      description: Apenas o owner do box. Nunca retorna a chave, só se está conectado.
+      responses:
+        "200":
+          description: Status da conexão
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NextfitConnectionStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Integrations]
+      operationId: disconnectNextfit
+      summary: Remove a API key do NextFit deste box
+      description: Apenas o owner do box.
+      responses:
+        "204": { description: Desconectado }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    boxId:
+      name: boxId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    classId:
+      name: classId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Unauthorized:
+      description: Token ausente ou inválido
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Usuário autenticado não tem papel suficiente para esta ação
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Recurso não encontrado
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    ValidationError:
+      description: Corpo da requisição inválido (Zod)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        message: { type: string }
+        issues:
+          type: array
+          description: "Presente apenas em erros de validação (400)"
+          items: { type: object }
+
+    UserPublic:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+
+    UserProfile:
+      allOf:
+        - $ref: "#/components/schemas/UserPublic"
+        - type: object
+          properties:
+            createdAt: { type: string, format: date-time }
+
+    Box:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        ownerId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    BoxWithRole:
+      allOf:
+        - $ref: "#/components/schemas/Box"
+        - type: object
+          properties:
+            myRole:
+              type: string
+              enum: [OWNER, COACH, STUDENT]
+              description: "Papel do usuário autenticado neste box"
+
+    Membership:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        userId: { type: string, format: uuid }
+        boxId: { type: string, format: uuid }
+        role: { type: string, enum: [COACH, STUDENT] }
+        createdAt: { type: string, format: date-time }
+        user: { $ref: "#/components/schemas/UserPublic" }
+
+    Movement:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        category:
+          type: string
+          enum: [GYMNASTICS, WEIGHTLIFTING, MONOSTRUCTURAL, OTHER]
+        boxId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "null = catálogo global; preenchido = customizado deste box"
+        createdAt: { type: string, format: date-time }
+
+    WodPartMovementInput:
+      type: object
+      required: [movementId, order]
+      properties:
+        movementId: { type: string, format: uuid }
+        order: { type: integer, minimum: 1 }
+        note: { type: string, description: "ex: \"95/65 lb\", \"sobre a caixa 24/20\"" }
+
+    WodPartInput:
+      type: object
+      required: [order, scoreType, scheme, movements]
+      properties:
+        order: { type: integer, minimum: 1 }
+        scoreType:
+          type: string
+          enum: [FOR_TIME, AMRAP, MAX_LOAD, EMOM, ROUNDS_REPS]
+        scheme: { type: string, example: "21-15-9" }
+        timeCapSeconds: { type: integer, minimum: 1, nullable: true }
+        movements:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/WodPartMovementInput" }
+
+    CreateWodInput:
+      type: object
+      required: [parts]
+      properties:
+        title: { type: string }
+        notes: { type: string }
+        parts:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/WodPartInput" }
+
+    WodPartMovementDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        wodPartId: { type: string, format: uuid }
+        movementId: { type: string, format: uuid }
+        order: { type: integer }
+        note: { type: string, nullable: true }
+        movement: { $ref: "#/components/schemas/Movement" }
+
+    WodPartDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        wodId: { type: string, format: uuid }
+        order: { type: integer }
+        scoreType:
+          type: string
+          enum: [FOR_TIME, AMRAP, MAX_LOAD, EMOM, ROUNDS_REPS]
+        scheme: { type: string }
+        timeCapSeconds: { type: integer, nullable: true }
+        createdAt: { type: string, format: date-time }
+        movements:
+          type: array
+          items: { $ref: "#/components/schemas/WodPartMovementDetail" }
+
+    WodSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        classOccurrenceId: { type: string, format: uuid }
+        title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    WodDetail:
+      allOf:
+        - $ref: "#/components/schemas/WodSummary"
+        - type: object
+          properties:
+            parts:
+              type: array
+              items: { $ref: "#/components/schemas/WodPartDetail" }
+
+    ClassOccurrence:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        boxId: { type: string, format: uuid }
+        scheduledAt: { type: string, format: date-time }
+        title:
+          type: string
+          nullable: true
+          description: "Nome/descrição da aula. Importante quando há mais de uma aula no mesmo horário (ex: salas diferentes) — sem isso elas pareceriam duplicadas."
+        coachId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Null quando a aula veio da sincronização do NextFit (não informa coach)"
+        createdAt: { type: string, format: date-time }
+
+    ClassOccurrenceSummary:
+      allOf:
+        - $ref: "#/components/schemas/ClassOccurrence"
+        - type: object
+          properties:
+            coach: { $ref: "#/components/schemas/Membership" }
+            wod:
+              type: object
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/WodSummary"
+
+    ClassOccurrenceDetail:
+      allOf:
+        - $ref: "#/components/schemas/ClassOccurrence"
+        - type: object
+          properties:
+            coach: { $ref: "#/components/schemas/Membership" }
+            wod:
+              type: object
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/WodDetail"
+
+    Checkin:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        classOccurrenceId: { type: string, format: uuid }
+        studentId: { type: string, format: uuid, description: "id do BoxMembership (não do User)" }
+        checkedInAt: { type: string, format: date-time }
+        nextfitOrigem:
+          type: string
+          nullable: true
+          description: "Preenchido só em check-ins sincronizados do NextFit: Gympass, TotalPass, AppAluno, Manual, etc."
+        nextfitTipo:
+          type: string
+          nullable: true
+          description: "Preenchido só em check-ins sincronizados do NextFit: ContratoCliente, Cliente, Oportunidade, ClienteServico"
+        student: { $ref: "#/components/schemas/Membership" }
+        result:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Result"
+
+    UpsertResultInput:
+      type: object
+      required: [wodPartId, valueRaw]
+      properties:
+        wodPartId: { type: string, format: uuid }
+        category: { type: string, enum: [RX, SCALED], default: RX }
+        valueRaw: { type: string, description: "Valor exibido, ex: \"5:30\", \"120 reps\", \"100kg\"" }
+        valueSeconds: { type: integer, minimum: 0, description: "Obrigatório quando a parte é FOR_TIME" }
+        valueReps: { type: integer, minimum: 0, description: "Obrigatório quando a parte é AMRAP, ROUNDS_REPS ou EMOM" }
+        valueLoad: { type: number, minimum: 0, description: "Obrigatório quando a parte é MAX_LOAD" }
+
+    Result:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        checkinId: { type: string, format: uuid }
+        wodPartId: { type: string, format: uuid }
+        category: { type: string, enum: [RX, SCALED] }
+        valueRaw: { type: string }
+        valueSeconds: { type: integer, nullable: true }
+        valueReps: { type: integer, nullable: true }
+        valueLoad: { type: number, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    RankingEntry:
+      type: object
+      properties:
+        position: { type: integer }
+        points: { type: integer }
+        studentMembershipId: { type: string, format: uuid }
+        userName: { type: string }
+        valueRaw: { type: string }
+
+    ClassRankingPart:
+      type: object
+      properties:
+        wodPartId: { type: string, format: uuid }
+        order: { type: integer }
+        scoreType:
+          type: string
+          enum: [FOR_TIME, AMRAP, MAX_LOAD, EMOM, ROUNDS_REPS]
+        scheme: { type: string }
+        timeCapSeconds: { type: integer, nullable: true }
+        ranking:
+          type: object
+          description: "Chaves possíveis: RX, SCALED — ausentes se ninguém daquela categoria lançou resultado"
+          properties:
+            RX:
+              type: array
+              items: { $ref: "#/components/schemas/RankingEntry" }
+            SCALED:
+              type: array
+              items: { $ref: "#/components/schemas/RankingEntry" }
+
+    ClassRankingResponse:
+      type: object
+      properties:
+        classOccurrenceId: { type: string, format: uuid }
+        parts:
+          type: array
+          items: { $ref: "#/components/schemas/ClassRankingPart" }
+
+    MonthlyRankingEntry:
+      type: object
+      properties:
+        studentMembershipId: { type: string, format: uuid }
+        userName: { type: string }
+        totalPoints: { type: integer }
+
+    MonthlyRankingResponse:
+      type: object
+      properties:
+        boxId: { type: string, format: uuid }
+        month: { type: string, example: "2026-12" }
+        leaderboard:
+          type: object
+          properties:
+            RX:
+              type: array
+              items: { $ref: "#/components/schemas/MonthlyRankingEntry" }
+            SCALED:
+              type: array
+              items: { $ref: "#/components/schemas/MonthlyRankingEntry" }
+
+    NextfitConnectionStatus:
+      type: object
+      properties:
+        connected:
+          type: boolean
+          description: "true se o box tem uma API key do NextFit configurada — nunca retorna a chave em si"
+
+    CheckinChannelSummary:
+      type: object
+      properties:
+        boxId: { type: string, format: uuid }
+        month: { type: string, example: "2026-12" }
+        total: { type: integer, description: "Total de check-ins no mês" }
+        appNativo: { type: integer, description: "Check-ins sem origem externa (feitos direto no nosso app)" }
+        byOrigem:
+          type: object
+          description: "Contagem por nextfitOrigem (ex: { Gympass: 12, TotalPass: 5, AppAluno: 3 })"
+          additionalProperties: { type: integer }
+        byTipo:
+          type: object
+          description: "Contagem por nextfitTipo (ex: { ContratoCliente: 18, Cliente: 2 })"
+          additionalProperties: { type: integer }

@@ -1,0 +1,52 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
+import { getBoxOrThrow, requireBoxAccess, requireOwnerOrCoach } from "../../lib/authz.js";
+import { createClassSchema, createWodSchema } from "./class.schema.js";
+import {
+  createClassOccurrence,
+  createWod,
+  getClassOccurrenceOrThrow,
+  listClassOccurrences,
+} from "./class.service.js";
+
+export async function create(request: FastifyRequest, reply: FastifyReply) {
+  const { sub } = request.user as { sub: string };
+  const { boxId } = request.params as { boxId: string };
+  const box = await getBoxOrThrow(boxId);
+  await requireOwnerOrCoach(sub, box);
+
+  const input = createClassSchema.parse(request.body);
+  const occurrence = await createClassOccurrence(boxId, input);
+  return reply.status(201).send(occurrence);
+}
+
+export async function list(request: FastifyRequest, reply: FastifyReply) {
+  const { sub } = request.user as { sub: string };
+  const { boxId } = request.params as { boxId: string };
+  const box = await getBoxOrThrow(boxId);
+  await requireBoxAccess(sub, box);
+
+  const occurrences = await listClassOccurrences(boxId);
+  return reply.send(occurrences);
+}
+
+export async function getOne(request: FastifyRequest, reply: FastifyReply) {
+  const { sub } = request.user as { sub: string };
+  const { boxId, classId } = request.params as { boxId: string; classId: string };
+  const box = await getBoxOrThrow(boxId);
+  await requireBoxAccess(sub, box);
+
+  const occurrence = await getClassOccurrenceOrThrow(boxId, classId);
+  return reply.send(occurrence);
+}
+
+export async function createWodForClass(request: FastifyRequest, reply: FastifyReply) {
+  const { sub } = request.user as { sub: string };
+  const { boxId, classId } = request.params as { boxId: string; classId: string };
+  const box = await getBoxOrThrow(boxId);
+  await requireOwnerOrCoach(sub, box);
+  await getClassOccurrenceOrThrow(boxId, classId);
+
+  const input = createWodSchema.parse(request.body);
+  const wod = await createWod(classId, input);
+  return reply.status(201).send(wod);
+}

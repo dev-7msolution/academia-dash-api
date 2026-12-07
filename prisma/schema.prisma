@@ -1,0 +1,232 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Posse do box é modelada em Box.ownerId, não aqui — um papel de
+// membership é sempre COACH ou STUDENT (um owner que treina ganha uma
+// linha STUDENT, igual qualquer outro aluno).
+enum MembershipRole {
+  COACH
+  STUDENT
+}
+
+enum MovementCategory {
+  GYMNASTICS
+  WEIGHTLIFTING
+  MONOSTRUCTURAL
+  OTHER
+}
+
+enum ScoreType {
+  FOR_TIME
+  AMRAP
+  MAX_LOAD
+  EMOM
+  ROUNDS_REPS
+}
+
+enum ResultCategory {
+  RX
+  SCALED
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  boxesOwned  Box[]           @relation("BoxOwner")
+  memberships BoxMembership[]
+
+  @@map("users")
+}
+
+// Um owner pode ter vários boxes. Coach e aluno também podem estar em
+// vários boxes de donos diferentes (profissional que atende mais de um
+// box; aluno TotalPass/Gympass treinando em academias diferentes) — sem
+// restrição de "um box só" para nenhum papel.
+model Box {
+  id        String   @id @default(uuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Credencial da integração NextFit, sempre criptografada em repouso
+  // (ver src/lib/crypto.ts) — nunca selecionada em respostas da API.
+  nextfitApiKey String?
+
+  owner            User              @relation("BoxOwner", fields: [ownerId], references: [id])
+  memberships      BoxMembership[]
+  classOccurrences ClassOccurrence[]
+  customMovements  Movement[]
+
+  @@map("boxes")
+}
+
+// Uma pessoa pode ter mais de um papel no mesmo box (ex: coach que também
+// treina como aluno), por isso o papel não é um campo único em Box<->User,
+// e sim uma linha por papel.
+model BoxMembership {
+  id        String         @id @default(uuid())
+  userId    String
+  boxId     String
+  role      MembershipRole
+  createdAt DateTime       @default(now())
+
+  // Cache do id do cliente no NextFit, preenchido na primeira vez que a
+  // sincronização resolve esse membro — evita ter que buscar por nome de
+  // novo nas execuções seguintes do job.
+  nextfitClienteId Int?
+
+  user User @relation(fields: [userId], references: [id])
+  box  Box  @relation(fields: [boxId], references: [id])
+
+  coachedClasses ClassOccurrence[] @relation("ClassCoach")
+  checkins       Checkin[]
+
+  @@unique([userId, boxId, role])
+  @@unique([boxId, nextfitClienteId])
+  @@map("box_memberships")
+}
+
+// Catálogo global de movimentos de crossfit (seedado, boxId = null) +
+// movimentos customizados cadastrados por um box (boxId preenchido).
+// A unicidade do nome é garantida por índices parciais na migration:
+// únicos globalmente quando boxId é null, únicos por box quando não é.
+model Movement {
+  id        String           @id @default(uuid())
+  name      String
+  category  MovementCategory @default(OTHER)
+  boxId     String?
+  createdAt DateTime         @default(now())
+
+  box              Box?              @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  wodPartMovements WodPartMovement[]
+
+  @@map("movements")
+}
+
+// Uma aula específica (data/horário + coach) dentro de um box.
+model ClassOccurrence {
+  id              String   @id @default(uuid())
+  boxId           String
+  scheduledAt     DateTime
+  // Opcional: nome/descrição da aula. Em aulas sincronizadas vem do
+  // `descricao` do NextFit — importante porque o mesmo box pode ter
+  // várias aulas (salas/modalidades diferentes) no mesmo horário; sem
+  // isso elas pareceriam duplicadas na listagem.
+  title           String?
+  // Nulo quando a aula foi criada automaticamente pela sincronização do
+  // NextFit (que não informa coach). Aulas criadas manualmente sempre têm.
+  coachId         String?
+  // id da agenda no NextFit, quando esta aula foi gerada pela sincronização
+  // — usado para não duplicar a mesma aula em execuções seguintes do job.
+  nextfitAgendaId Int?
+  createdAt       DateTime @default(now())
+
+  box      Box            @relation(fields: [boxId], references: [id])
+  coach    BoxMembership? @relation("ClassCoach", fields: [coachId], references: [id])
+  wod      Wod?
+  checkins Checkin[]
+
+  @@unique([boxId, nextfitAgendaId])
+  @@map("class_occurrences")
+}
+
+// O treino pertence à aula (não ao dia): cada horário pode ter um WOD
+// diferente, mesmo no mesmo dia.
+model Wod {
+  id                String   @id @default(uuid())
+  classOccurrenceId String   @unique
+  title             String?
+  notes             String?
+  createdAt         DateTime @default(now())
+
+  classOccurrence ClassOccurrence @relation(fields: [classOccurrenceId], references: [id])
+  parts           WodPart[]
+
+  @@map("wods")
+}
+
+model WodPart {
+  id             String    @id @default(uuid())
+  wodId          String
+  order          Int
+  scoreType      ScoreType
+  scheme         String // ex: "21-15-9", "5x5"
+  timeCapSeconds Int? // informativo: tempo limite da parte, quando houver
+  createdAt      DateTime  @default(now())
+
+  wod       Wod               @relation(fields: [wodId], references: [id])
+  movements WodPartMovement[]
+  results   Result[]
+
+  @@unique([wodId, order])
+  @@map("wod_parts")
+}
+
+model WodPartMovement {
+  id         String  @id @default(uuid())
+  wodPartId  String
+  movementId String
+  order      Int
+  note       String? // ex: "95/65 lb", "sobre a caixa 24/20"
+
+  wodPart  WodPart  @relation(fields: [wodPartId], references: [id])
+  movement Movement @relation(fields: [movementId], references: [id])
+
+  @@unique([wodPartId, order])
+  @@map("wod_part_movements")
+}
+
+// Check-in = presença confirmada do aluno numa aula.
+model Checkin {
+  id                String   @id @default(uuid())
+  classOccurrenceId String
+  studentId         String
+  checkedInAt       DateTime @default(now())
+
+  // Preenchidos só em check-ins sincronizados do NextFit (null em check-ins
+  // feitos direto no nosso app). Valores crus da API deles:
+  // nextfitOrigem: Gympass | TotalPass | AppAluno | Manual | Matricula | ...
+  // nextfitTipo: ContratoCliente | Cliente | Oportunidade | ClienteServico
+  nextfitOrigem String?
+  nextfitTipo   String?
+
+  classOccurrence ClassOccurrence @relation(fields: [classOccurrenceId], references: [id])
+  student         BoxMembership   @relation(fields: [studentId], references: [id])
+  result          Result?
+
+  @@unique([classOccurrenceId, studentId])
+  @@map("checkins")
+}
+
+// Resultado do aluno numa parte do WOD. Guardamos o valor normalizado por
+// tipo de score (segundos / reps / carga) para poder ordenar o ranking
+// corretamente sem parsear o texto exibido.
+model Result {
+  id           String         @id @default(uuid())
+  checkinId    String         @unique
+  wodPartId    String
+  category     ResultCategory @default(RX)
+  valueRaw     String
+  valueSeconds Int?
+  valueReps    Int?
+  valueLoad    Float?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  checkin Checkin @relation(fields: [checkinId], references: [id])
+  wodPart WodPart @relation(fields: [wodPartId], references: [id])
+
+  @@map("results")
+}
