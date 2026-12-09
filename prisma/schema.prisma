@@ -35,6 +35,27 @@ enum ResultCategory {
   SCALED
 }
 
+enum LiveTimerStatus {
+  IDLE
+  RUNNING
+  PAUSED
+}
+
+// O que está "no ar" no modo TV — não é só o WOD: aquecimento e skill
+// também podem ser colocados em exibição, mas não têm WodPart (logo
+// não tem de onde derivar direction/durationSeconds — a TV usa o
+// cronômetro como contagem livre nesses dois casos).
+enum LiveBlockKind {
+  WARMUP
+  SKILL
+  WOD
+}
+
+enum ClassBlockKind {
+  WARMUP
+  SKILL
+}
+
 model User {
   id        String   @id @default(uuid())
   name      String
@@ -68,6 +89,7 @@ model Box {
   memberships      BoxMembership[]
   classOccurrences ClassOccurrence[]
   customMovements  Movement[]
+  liveState        BoxLiveState?
 
   @@map("boxes")
 }
@@ -109,8 +131,9 @@ model Movement {
   boxId     String?
   createdAt DateTime         @default(now())
 
-  box              Box?              @relation(fields: [boxId], references: [id], onDelete: Cascade)
-  wodPartMovements WodPartMovement[]
+  box                 Box?                 @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  wodPartMovements    WodPartMovement[]
+  classBlockMovements ClassBlockMovement[]
 
   @@map("movements")
 }
@@ -133,13 +156,48 @@ model ClassOccurrence {
   nextfitAgendaId Int?
   createdAt       DateTime @default(now())
 
-  box      Box            @relation(fields: [boxId], references: [id])
-  coach    BoxMembership? @relation("ClassCoach", fields: [coachId], references: [id])
-  wod      Wod?
-  checkins Checkin[]
+  box        Box            @relation(fields: [boxId], references: [id])
+  coach      BoxMembership? @relation("ClassCoach", fields: [coachId], references: [id])
+  wod        Wod?
+  blocks     ClassBlock[]
+  checkins   Checkin[]
+  liveStates BoxLiveState[]
 
   @@unique([boxId, nextfitAgendaId])
   @@map("class_occurrences")
+}
+
+// Bloco informativo da aula sem pontuação/ranking — aquecimento ou skill.
+// Diferente do Wod: não tem scoreType/scheme/resultado, é só título +
+// lista ordenada de movimentos (com reps/nota opcionais) pra exibir.
+model ClassBlock {
+  id                String         @id @default(uuid())
+  classOccurrenceId String
+  kind              ClassBlockKind
+  title             String?
+  notes             String?
+  createdAt         DateTime       @default(now())
+
+  classOccurrence ClassOccurrence      @relation(fields: [classOccurrenceId], references: [id])
+  movements       ClassBlockMovement[]
+
+  @@unique([classOccurrenceId, kind])
+  @@map("class_blocks")
+}
+
+model ClassBlockMovement {
+  id           String  @id @default(uuid())
+  classBlockId String
+  movementId   String
+  order        Int
+  reps         Int?
+  note         String?
+
+  classBlock ClassBlock @relation(fields: [classBlockId], references: [id])
+  movement   Movement   @relation(fields: [movementId], references: [id])
+
+  @@unique([classBlockId, order])
+  @@map("class_block_movements")
 }
 
 // O treino pertence à aula (não ao dia): cada horário pode ter um WOD
@@ -166,12 +224,37 @@ model WodPart {
   timeCapSeconds Int? // informativo: tempo limite da parte, quando houver
   createdAt      DateTime  @default(now())
 
-  wod       Wod               @relation(fields: [wodId], references: [id])
-  movements WodPartMovement[]
-  results   Result[]
+  wod        Wod               @relation(fields: [wodId], references: [id])
+  movements  WodPartMovement[]
+  results    Result[]
+  liveStates BoxLiveState[]
 
   @@unique([wodId, order])
   @@map("wod_parts")
+}
+
+// Estado do "modo TV" de um box: qual aula/parte do WOD está em exibição
+// e o cronômetro compartilhado entre o dispositivo do coach (que
+// controla) e a TV (que só consulta). Uma linha por box.
+model BoxLiveState {
+  id                 String          @id @default(uuid())
+  boxId              String          @unique
+  classOccurrenceId  String?
+  activeBlockKind    LiveBlockKind?
+  activeWodPartId    String?
+  timerStatus        LiveTimerStatus @default(IDLE)
+  // Instante em que o segmento de contagem atual começou; null quando
+  // parado (idle/paused). Combinado com accumulatedSeconds para calcular
+  // o tempo corrido sem precisar de um processo rodando em background.
+  timerStartedAt     DateTime?
+  accumulatedSeconds Int             @default(0)
+  updatedAt          DateTime        @updatedAt
+
+  box             Box              @relation(fields: [boxId], references: [id], onDelete: Cascade)
+  classOccurrence ClassOccurrence? @relation(fields: [classOccurrenceId], references: [id])
+  activeWodPart   WodPart?         @relation(fields: [activeWodPartId], references: [id])
+
+  @@map("box_live_states")
 }
 
 model WodPartMovement {
@@ -179,7 +262,8 @@ model WodPartMovement {
   wodPartId  String
   movementId String
   order      Int
-  note       String? // ex: "95/65 lb", "sobre a caixa 24/20"
+  reps       Int? // quantidade de repetições deste movimento na parte (ex: 100 Double Under)
+  note       String? // info complementar, ex: "95/65 lb", "sobre a caixa 24/20" — não a quantidade
 
   wodPart  WodPart  @relation(fields: [wodPartId], references: [id])
   movement Movement @relation(fields: [movementId], references: [id])

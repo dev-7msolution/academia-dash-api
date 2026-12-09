@@ -89,6 +89,21 @@ Pontos que não são óbvios só lendo a spec:
    Os `movementId` vêm do `GET /boxes/{boxId}/movements` (passo 6). Uma
    aula pode ter várias `parts` (ex: Parte A de força, Parte B metcon) —
    cada uma com seu próprio `scoreType`/`scheme`/`movements`.
+8.1. Aquecimento e skill são opcionais e independentes do WOD — sem
+   pontuação, sem ranking, só título/notas + lista de movimentos:
+   `POST /boxes/{boxId}/classes/{classId}/blocks/warmup` e
+   `POST /boxes/{boxId}/classes/{classId}/blocks/skill`, cada um uma vez
+   só por aula (409 se já existe). Corpo igual ao do WOD, mas sem
+   `scoreType`/`scheme`:
+   ```json
+   {
+     "title": "Skill: Power Clean",
+     "notes": "Subir carga a cada 2 reps, técnica > carga",
+     "movements": [
+       { "movementId": "...", "order": 1, "reps": 5, "note": "EMOM 10min" }
+     ]
+   }
+   ```
 9. Cada aluno chama `POST /boxes/{boxId}/classes/{classId}/checkins`
    (autenticado como ele mesmo) → recebe o `checkin.id`.
 10. Cada aluno lança seu resultado:
@@ -96,6 +111,28 @@ Pontos que não são óbvios só lendo a spec:
     correto pro `scoreType` daquela parte (ver tabela abaixo).
 11. `GET /boxes/{boxId}/classes/{classId}/ranking` → ranking daquela aula.
 12. `GET /boxes/{boxId}/ranking?month=YYYY-MM` → ranking geral do mês.
+13. `GET /boxes/{boxId}/dashboard/daily?date=YYYY-MM-DD` → diário do box:
+    todas as aulas do dia com aquecimento (`warmup`), skill (`skill`) e
+    WOD, mais os tempos/resultados já lançados por aluno no WOD, sem
+    ranking/ordenação (feito pra alimentar a tela de dashboard direto).
+    Sem `date`, usa o dia atual no horário de Brasília.
+14. Modo TV (estado compartilhado por box, um coach controla / a TV só
+    consulta via polling a cada 2-3s):
+    - `GET /boxes/{boxId}/dashboard/live` → aula + bloco selecionado
+      (`activeBlockKind`: `warmup`/`skill`/`wod`) + cronômetro
+      (`status`/`startedAt`/`accumulatedSeconds`/`direction`/
+      `durationSeconds`). `direction`/`durationSeconds` só vêm de
+      `timeCapSeconds` quando `activeBlockKind` é `wod`; em
+      warmup/skill o cronômetro é livre (`up`, sem duração).
+    - `PUT /boxes/{boxId}/dashboard/live/selection` com
+      `{ classOccurrenceId, blockKind: "warmup" | "skill" | "wod", wodPartId }`
+      → troca o que a TV exibe e reseta o cronômetro para `idle`.
+      `wodPartId` só importa quando `blockKind` é `wod` (`null` = aula
+      sem parte fixada); selecionar `warmup`/`skill` exige que a aula já
+      tenha esse bloco cadastrado (400 se não tiver).
+    - `POST /boxes/{boxId}/dashboard/live/timer` com
+      `{ action: "start" | "pause" | "reset" }` → controla o cronômetro
+      do bloco/parte selecionado.
 
 ## Campo obrigatório por tipo de pontuação
 

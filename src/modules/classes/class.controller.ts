@@ -1,7 +1,8 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { getBoxOrThrow, requireBoxAccess, requireOwnerOrCoach } from "../../lib/authz.js";
-import { createClassSchema, createWodSchema } from "./class.schema.js";
+import { classBlockKindParamSchema, createClassBlockSchema, createClassSchema, createWodSchema } from "./class.schema.js";
 import {
+  createClassBlock,
   createClassOccurrence,
   createWod,
   getClassOccurrenceOrThrow,
@@ -49,4 +50,17 @@ export async function createWodForClass(request: FastifyRequest, reply: FastifyR
   const input = createWodSchema.parse(request.body);
   const wod = await createWod(classId, input);
   return reply.status(201).send(wod);
+}
+
+export async function createBlockForClass(request: FastifyRequest, reply: FastifyReply) {
+  const { sub } = request.user as { sub: string };
+  const { boxId, classId, kind } = request.params as { boxId: string; classId: string; kind: string };
+  const box = await getBoxOrThrow(boxId);
+  await requireOwnerOrCoach(sub, box);
+  await getClassOccurrenceOrThrow(boxId, classId);
+
+  const kindParam = classBlockKindParamSchema.parse(kind);
+  const input = createClassBlockSchema.parse(request.body);
+  const block = await createClassBlock(classId, kindParam, input);
+  return reply.status(201).send(block);
 }

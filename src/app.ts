@@ -14,6 +14,7 @@ import { checkinRoutes } from "./modules/checkins/checkin.routes.js";
 import { resultRoutes } from "./modules/results/result.routes.js";
 import { rankingRoutes } from "./modules/ranking/ranking.routes.js";
 import { nextfitRoutes } from "./modules/integrations/nextfit.routes.js";
+import { dashboardRoutes } from "./modules/dashboard/dashboard.routes.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -71,6 +72,7 @@ export async function buildApp() {
   await app.register(resultRoutes);
   await app.register(rankingRoutes);
   await app.register(nextfitRoutes);
+  await app.register(dashboardRoutes);
 
   return app;
 }

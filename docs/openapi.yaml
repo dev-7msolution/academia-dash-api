@@ -52,6 +52,8 @@ tags:
     description: Resultado do aluno numa parte do WOD
   - name: Ranking
     description: Ranking por aula e ranking mensal, separados por categoria
+  - name: Dashboard
+    description: "Visões agregadas para o front (ex: diário com WOD e tempos lançados)"
   - name: Integrations
     description: "Integrações com sistemas externos (ex: NextFit) por box"
 
@@ -462,6 +464,47 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "400": { $ref: "#/components/responses/ValidationError" }
 
+  /boxes/{boxId}/classes/{classId}/blocks/{kind}:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - $ref: "#/components/parameters/classId"
+      - name: kind
+        in: path
+        required: true
+        schema: { type: string, enum: [warmup, skill] }
+    post:
+      tags: [Classes]
+      operationId: createClassBlock
+      summary: Cria o aquecimento ou skill de uma aula (uma vez só por tipo)
+      description: |
+        Apenas owner ou coach do box. Diferente do WOD, é só informativo:
+        título/notas + lista ordenada de movimentos (com `reps`/`note`
+        opcionais) — sem `scoreType`, sem lançamento de resultado, não
+        entra no ranking.
+
+        Uma aula tem no máximo um bloco de cada `kind` (`warmup` e
+        `skill` são independentes um do outro e do WOD).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateClassBlockInput" }
+      responses:
+        "201":
+          description: Bloco criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassBlockDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Esta aula já possui um bloco deste tipo cadastrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
   /boxes/{boxId}/classes/{classId}/checkins:
     parameters:
       - $ref: "#/components/parameters/boxId"
@@ -676,6 +719,141 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /boxes/{boxId}/dashboard/daily:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    get:
+      tags: [Dashboard]
+      operationId: getDailyDashboard
+      summary: Diário do box — aulas do dia com WOD e tempos/resultados já lançados
+      description: |
+        Lista todas as aulas (`ClassOccurrence`) do dia no box, cada uma
+        com o WOD (partes e movimentos) e, por parte, os resultados já
+        lançados pelos alunos (`valueRaw`/`valueSeconds`/`valueReps`/
+        `valueLoad`). Pensado para alimentar direto a tela de dashboard
+        do front — sem ranking/ordenação, só o que está cadastrado.
+
+        Sem `date`, usa o dia atual no horário de Brasília
+        (America/Sao_Paulo).
+      parameters:
+        - name: date
+          in: query
+          required: false
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$", example: "2026-12-08" }
+      responses:
+        "200":
+          description: Diário do dia
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DailyDashboardResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "400":
+          description: Parâmetro date fora do formato YYYY-MM-DD
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /boxes/{boxId}/dashboard/live:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    get:
+      tags: [Dashboard]
+      operationId: getLiveDashboard
+      summary: Estado do "modo TV" do box — aula/parte em exibição e cronômetro
+      description: |
+        Estado compartilhado entre o dispositivo que controla (coach) e o
+        dispositivo que exibe (TV): qual aula e qual parte do WOD estão
+        selecionadas como "live" agora, e o cronômetro dessa parte.
+
+        Pensado para polling (a cada 2-3s); o cliente calcula o tempo
+        corrido localmente a partir de `startedAt`/`accumulatedSeconds`
+        entre uma chamada e outra, sem precisar de WebSocket.
+
+        Sem nenhuma aula selecionada ainda hoje, retorna
+        `classOccurrenceId: null` e o timer em `idle`.
+      responses:
+        "200":
+          description: Estado live atual do box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveDashboardResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /boxes/{boxId}/dashboard/live/selection:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    put:
+      tags: [Dashboard]
+      operationId: setLiveSelection
+      summary: Escolhe qual bloco da aula fica "live" (visível na TV) — aquecimento, skill ou uma parte do WOD
+      description: |
+        Troca a seleção exibida no modo TV e **reseta o cronômetro para
+        `idle`** (zera `accumulatedSeconds`, limpa `startedAt`). Usado
+        pelo coach quando troca de bloco/parte do treino, remotamente —
+        a TV só consulta `GET .../dashboard/live` via polling.
+
+        `blockKind: "warmup"` ou `"skill"` exige que a aula já tenha
+        esse bloco cadastrado (`POST .../classes/{classId}/blocks/{kind}`),
+        senão retorna 400. `wodPartId` só é relevante quando `blockKind`
+        é `"wod"` (`null` seleciona a aula sem fixar uma parte específica).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetLiveSelectionRequest" }
+      responses:
+        "200":
+          description: Seleção atualizada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveDashboardResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: Aula não encontrada neste box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400":
+          description: wodPartId não pertence ao WOD da aula, ou blockKind warmup/skill sem esse bloco cadastrado na aula
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /boxes/{boxId}/dashboard/live/timer:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    post:
+      tags: [Dashboard]
+      operationId: applyLiveTimerAction
+      summary: Start/pause/reset do cronômetro da aula/parte selecionada no modo TV
+      description: |
+        `start` começa (do zero, se `idle`) ou retoma (se `paused`) a
+        contagem; `pause` banca o tempo corrido em `accumulatedSeconds`;
+        `reset` volta para `idle` com `accumulatedSeconds: 0`. Chamar
+        `start` já rodando (ou `pause` já parado) é idempotente — não dá
+        erro, só devolve o estado atual sem alterar nada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LiveTimerActionRequest" }
+      responses:
+        "200":
+          description: Estado do timer após a ação
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LiveDashboardResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "400":
+          description: Nenhuma aula selecionada ainda para este box
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /boxes/{boxId}/integrations/nextfit:
     parameters:
       - $ref: "#/components/parameters/boxId"
@@ -850,7 +1028,8 @@ components:
       properties:
         movementId: { type: string, format: uuid }
         order: { type: integer, minimum: 1 }
-        note: { type: string, description: "ex: \"95/65 lb\", \"sobre a caixa 24/20\"" }
+        reps: { type: integer, minimum: 1, description: "Quantidade de repetições deste movimento na parte, ex: 100 (Double Under)" }
+        note: { type: string, description: "Info complementar (carga, variação), não a quantidade — ex: \"95/65 lb\", \"sobre a caixa 24/20\"" }
 
     WodPartInput:
       type: object
@@ -878,6 +1057,50 @@ components:
           minItems: 1
           items: { $ref: "#/components/schemas/WodPartInput" }
 
+    ClassBlockMovementInput:
+      type: object
+      required: [movementId, order]
+      properties:
+        movementId: { type: string, format: uuid }
+        order: { type: integer, minimum: 1 }
+        reps: { type: integer, minimum: 1 }
+        note: { type: string }
+
+    CreateClassBlockInput:
+      type: object
+      required: [movements]
+      properties:
+        title: { type: string }
+        notes: { type: string }
+        movements:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/ClassBlockMovementInput" }
+
+    ClassBlockMovementDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        classBlockId: { type: string, format: uuid }
+        movementId: { type: string, format: uuid }
+        order: { type: integer }
+        reps: { type: integer, nullable: true }
+        note: { type: string, nullable: true }
+        movement: { $ref: "#/components/schemas/Movement" }
+
+    ClassBlockDetail:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        classOccurrenceId: { type: string, format: uuid }
+        kind: { type: string, enum: [WARMUP, SKILL] }
+        title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        movements:
+          type: array
+          items: { $ref: "#/components/schemas/ClassBlockMovementDetail" }
+
     WodPartMovementDetail:
       type: object
       properties:
@@ -885,6 +1108,7 @@ components:
         wodPartId: { type: string, format: uuid }
         movementId: { type: string, format: uuid }
         order: { type: integer }
+        reps: { type: integer, nullable: true }
         note: { type: string, nullable: true }
         movement: { $ref: "#/components/schemas/Movement" }
 
@@ -962,6 +1186,10 @@ components:
               nullable: true
               allOf:
                 - $ref: "#/components/schemas/WodDetail"
+            blocks:
+              type: array
+              description: "Aquecimento e/ou skill desta aula, quando cadastrados (0 a 2 itens, um por kind)"
+              items: { $ref: "#/components/schemas/ClassBlockDetail" }
 
     Checkin:
       type: object
@@ -1069,6 +1297,157 @@ components:
             SCALED:
               type: array
               items: { $ref: "#/components/schemas/MonthlyRankingEntry" }
+
+    DailyDashboardResult:
+      type: object
+      properties:
+        studentMembershipId: { type: string, format: uuid }
+        studentName: { type: string }
+        category: { type: string, enum: [RX, SCALED] }
+        valueRaw: { type: string, description: "Valor exibido, ex: \"5:30\", \"120 reps\", \"100kg\"" }
+        valueSeconds: { type: integer, nullable: true }
+        valueReps: { type: integer, nullable: true }
+        valueLoad: { type: number, nullable: true }
+
+    DailyDashboardWodPart:
+      type: object
+      properties:
+        wodPartId: { type: string, format: uuid }
+        order: { type: integer }
+        scoreType:
+          type: string
+          enum: [FOR_TIME, AMRAP, MAX_LOAD, EMOM, ROUNDS_REPS]
+        scheme: { type: string }
+        timeCapSeconds: { type: integer, nullable: true }
+        movements:
+          type: array
+          items:
+            type: object
+            properties:
+              movementId: { type: string, format: uuid }
+              name: { type: string }
+              order: { type: integer }
+              reps: { type: integer, nullable: true }
+              note: { type: string, nullable: true }
+        results:
+          type: array
+          description: "Tempos/reps/cargas já lançados pelos alunos nesta parte — sem ordenação (ver /ranking para isso)"
+          items: { $ref: "#/components/schemas/DailyDashboardResult" }
+
+    DailyDashboardWod:
+      type: object
+      properties:
+        wodId: { type: string, format: uuid }
+        title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        parts:
+          type: array
+          items: { $ref: "#/components/schemas/DailyDashboardWodPart" }
+
+    DailyDashboardBlock:
+      type: object
+      properties:
+        classBlockId: { type: string, format: uuid }
+        title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        movements:
+          type: array
+          items:
+            type: object
+            properties:
+              movementId: { type: string, format: uuid }
+              name: { type: string }
+              order: { type: integer }
+              reps: { type: integer, nullable: true }
+              note: { type: string, nullable: true }
+
+    DailyDashboardClass:
+      type: object
+      properties:
+        classOccurrenceId: { type: string, format: uuid }
+        scheduledAt: { type: string, format: date-time }
+        title: { type: string, nullable: true }
+        coachName: { type: string, nullable: true }
+        warmup:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DailyDashboardBlock"
+        skill:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DailyDashboardBlock"
+        wod:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DailyDashboardWod"
+
+    DailyDashboardResponse:
+      type: object
+      properties:
+        boxId: { type: string, format: uuid }
+        date: { type: string, example: "2026-12-08" }
+        classes:
+          type: array
+          items: { $ref: "#/components/schemas/DailyDashboardClass" }
+
+    LiveDashboardResponse:
+      type: object
+      properties:
+        classOccurrenceId: { type: string, format: uuid, nullable: true }
+        activeBlockKind:
+          type: string
+          enum: [warmup, skill, wod]
+          nullable: true
+          description: "Qual dos três blocos da aula está no ar agora; null enquanto nada foi selecionado"
+        activeWodPartId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Só tem valor quando activeBlockKind é `wod` — warmup/skill não têm WodPart"
+        timer:
+          type: object
+          properties:
+            status: { type: string, enum: [idle, running, paused] }
+            startedAt:
+              type: string
+              format: date-time
+              nullable: true
+              description: "Instante (ISO) em que o segmento de contagem atual começou; null quando parado (idle/paused)"
+            accumulatedSeconds:
+              type: integer
+              description: "Tempo corrido banco de segmentos anteriores (para a matemática de pause/resume)"
+            direction:
+              type: string
+              enum: [up, down]
+              description: "`down` quando activeBlockKind é `wod` e a parte selecionada tem timeCapSeconds; `up` em warmup/skill ou WOD sem cap (cronômetro livre)"
+            durationSeconds:
+              type: integer
+              nullable: true
+              description: "timeCapSeconds da parte selecionada quando activeBlockKind é `wod`; null em warmup/skill"
+
+    SetLiveSelectionRequest:
+      type: object
+      required: [classOccurrenceId, blockKind]
+      properties:
+        classOccurrenceId: { type: string, format: uuid }
+        blockKind:
+          type: string
+          enum: [warmup, skill, wod]
+          description: "Qual dos três blocos da aula fica no ar. Com `warmup`/`skill`, a aula precisa já ter esse bloco cadastrado (400 se não tiver)"
+        wodPartId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Relevante só quando blockKind é `wod` (null seleciona a aula sem fixar parte); ignorado para `warmup`/`skill`"
+
+    LiveTimerActionRequest:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [start, pause, reset] }
 
     NextfitConnectionStatus:
       type: object

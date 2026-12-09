@@ -11,6 +11,7 @@ export type CreateClassInput = z.infer<typeof createClassSchema>;
 const wodPartMovementSchema = z.object({
   movementId: z.string().uuid(),
   order: z.number().int().positive(),
+  reps: z.number().int().positive().optional(),
   note: z.string().optional(),
 });
 
@@ -29,3 +30,22 @@ export const createWodSchema = z.object({
 });
 
 export type CreateWodInput = z.infer<typeof createWodSchema>;
+
+export const classBlockKindParamSchema = z.enum(["warmup", "skill"]);
+
+export type ClassBlockKindParam = z.infer<typeof classBlockKindParamSchema>;
+
+const classBlockMovementSchema = z.object({
+  movementId: z.string().uuid(),
+  order: z.number().int().positive(),
+  reps: z.number().int().positive().optional(),
+  note: z.string().optional(),
+});
+
+export const createClassBlockSchema = z.object({
+  title: z.string().optional(),
+  notes: z.string().optional(),
+  movements: z.array(classBlockMovementSchema).min(1),
+});
+
+export type CreateClassBlockInput = z.infer<typeof createClassBlockSchema>;

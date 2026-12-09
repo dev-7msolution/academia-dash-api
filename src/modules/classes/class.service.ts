@@ -1,7 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../errors/AppError.js";
-import type { CreateClassInput, CreateWodInput } from "./class.schema.js";
+import type { ClassBlockKindParam, CreateClassBlockInput, CreateClassInput, CreateWodInput } from "./class.schema.js";
+
+const CLASS_BLOCK_KIND_TO_DB = { warmup: "WARMUP", skill: "SKILL" } as const;
 
 export async function createClassOccurrence(boxId: string, input: CreateClassInput) {
   const coachMembership = await prisma.boxMembership.findUnique({
@@ -23,6 +25,7 @@ export async function listClassOccurrences(boxId: string) {
     include: {
       coach: { include: { user: { select: { id: true, name: true } } } },
       wod: true,
+      blocks: true,
     },
     orderBy: { scheduledAt: "desc" },
   });
@@ -40,6 +43,9 @@ export async function getClassOccurrenceOrThrow(boxId: string, classId: string) 
             orderBy: { order: "asc" },
           },
         },
+      },
+      blocks: {
+        include: { movements: { include: { movement: true }, orderBy: { order: "asc" } } },
       },
     },
   });
@@ -73,6 +79,7 @@ export async function createWod(classOccurrenceId: string, input: CreateWodInput
               create: part.movements.map((movement) => ({
                 movementId: movement.movementId,
                 order: movement.order,
+                reps: movement.reps,
                 note: movement.note,
               })),
             },
@@ -80,6 +87,46 @@ export async function createWod(classOccurrenceId: string, input: CreateWodInput
         },
       },
       include: { parts: { include: { movements: { include: { movement: true } } } } },
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      throw new AppError("Algum movementId informado não existe", 400);
+    }
+    throw error;
+  }
+}
+
+export async function createClassBlock(
+  classOccurrenceId: string,
+  kindParam: ClassBlockKindParam,
+  input: CreateClassBlockInput,
+) {
+  const kind = CLASS_BLOCK_KIND_TO_DB[kindParam];
+
+  const existing = await prisma.classBlock.findUnique({
+    where: { classOccurrenceId_kind: { classOccurrenceId, kind } },
+  });
+  if (existing) {
+    throw new AppError(`Esta aula já possui um bloco de ${kindParam} cadastrado`, 409);
+  }
+
+  try {
+    return await prisma.classBlock.create({
+      data: {
+        classOccurrenceId,
+        kind,
+        title: input.title,
+        notes: input.notes,
+        movements: {
+          create: input.movements.map((movement) => ({
+            movementId: movement.movementId,
+            order: movement.order,
+            reps: movement.reps,
+            note: movement.note,
+          })),
+        },
+      },
+      include: { movements: { include: { movement: true }, orderBy: { order: "asc" } } },
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
