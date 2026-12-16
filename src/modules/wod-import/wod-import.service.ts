@@ -40,11 +40,10 @@ export async function parseWodText(text: string): Promise<WodDraft> {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 
   const response = await client.messages.parse({
-    model: "claude-opus-5",
+    model: "claude-sonnet-5",
     max_tokens: 4096,
     // Extração estruturada com schema fixo, não raciocínio aberto — efeito
-    // baixo mantém a qualidade e evita o "thinking" ligado por padrão no
-    // Opus 5, que infla bastante o custo de saída pra essa tarefa.
+    // baixo evita o "thinking" ligado por padrão, sem perder qualidade.
     output_config: { effort: "low", format: zodOutputFormat(wodDraftSchema) },
     // System prompt é estático entre chamadas — cacheia pra sair barato
     // quando o coach importa vários WODs seguidos (planejamento semanal).
