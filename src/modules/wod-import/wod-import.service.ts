@@ -42,14 +42,21 @@ export async function parseWodText(text: string): Promise<WodDraft> {
   const response = await client.messages.parse({
     model: "claude-opus-5",
     max_tokens: 4096,
-    system: SYSTEM_PROMPT,
+    // Extração estruturada com schema fixo, não raciocínio aberto — efeito
+    // baixo mantém a qualidade e evita o "thinking" ligado por padrão no
+    // Opus 5, que infla bastante o custo de saída pra essa tarefa.
+    output_config: { effort: "low", format: zodOutputFormat(wodDraftSchema) },
+    // System prompt é estático entre chamadas — cacheia pra sair barato
+    // quando o coach importa vários WODs seguidos (planejamento semanal).
+    system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: text }],
-    output_config: { format: zodOutputFormat(wodDraftSchema) },
   });
 
   if (!response.parsed_output) {
     throw new AppError("Não consegui interpretar esse texto como um WOD", 422);
   }
+
+  console.log("[wod-import] usage:", JSON.stringify(response.usage));
 
   return response.parsed_output;
 }
