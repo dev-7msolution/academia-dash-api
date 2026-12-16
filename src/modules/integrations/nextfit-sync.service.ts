@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { fetchAgenda, findClienteById, type NextfitAgendaItem, type NextfitAgendaParticipante } from "./nextfit-client.js";
 import { getDecryptedApiKey } from "./nextfit.service.js";
+import { applyPendingPlansToClass } from "../wod-plans/wod-plan.service.js";
 
 export type SyncResult = {
   skipped: boolean;
@@ -84,6 +85,11 @@ async function findOrCreateClassOccurrence(boxId: string, agenda: NextfitAgendaI
       coachId: null,
     },
   });
+
+  // Aula nova — se o coach já tinha planejado um WOD pra essa data
+  // (planejamento semanal adiantado), aplica agora automaticamente.
+  await applyPendingPlansToClass(created);
+
   return { id: created.id, created: true };
 }
 

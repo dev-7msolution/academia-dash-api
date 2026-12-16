@@ -16,6 +16,7 @@ import { rankingRoutes } from "./modules/ranking/ranking.routes.js";
 import { nextfitRoutes } from "./modules/integrations/nextfit.routes.js";
 import { dashboardRoutes } from "./modules/dashboard/dashboard.routes.js";
 import { wodImportRoutes } from "./modules/wod-import/wod-import.routes.js";
+import { wodPlanRoutes } from "./modules/wod-plans/wod-plan.routes.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -75,6 +76,7 @@ export async function buildApp() {
   await app.register(nextfitRoutes);
   await app.register(dashboardRoutes);
   await app.register(wodImportRoutes);
+  await app.register(wodPlanRoutes);
 
   return app;
 }

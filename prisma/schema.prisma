@@ -93,8 +93,31 @@ model Box {
   classOccurrences ClassOccurrence[]
   customMovements  Movement[]
   liveState        BoxLiveState?
+  wodPlans         WodPlan[]
 
   @@map("boxes")
+}
+
+// Planejamento de WOD por data, pra quando a aula ainda não existe no banco
+// (aulas sincronizadas do NextFit só são criadas no próprio dia — o coach
+// planeja a semana inteira adiantado). Fica "pendurado" até uma aula daquela
+// data (e, se "title" estiver preenchido, daquele tipo específico — cobre
+// dias com mais de um programa) aparecer, aí é aplicado automaticamente.
+model WodPlan {
+  id    String @id @default(uuid())
+  boxId String
+  // "YYYY-MM-DD", fuso America/Sao_Paulo — ver src/lib/date-range.ts.
+  date  String
+  // null = aplica em qualquer aula da data; preenchido = só em aulas cujo
+  // ClassOccurrence.title bate (case-insensitive).
+  title String?
+  draft Json
+  createdAt DateTime @default(now())
+
+  box Box @relation(fields: [boxId], references: [id], onDelete: Cascade)
+
+  @@index([boxId, date])
+  @@map("wod_plans")
 }
 
 // Uma pessoa pode ter mais de um papel no mesmo box (ex: coach que também

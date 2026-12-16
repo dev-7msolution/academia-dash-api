@@ -8,6 +8,7 @@ import {
   getClassOccurrenceOrThrow,
   listClassOccurrences,
 } from "./class.service.js";
+import { applyPendingPlansToClass } from "../wod-plans/wod-plan.service.js";
 
 export async function create(request: FastifyRequest, reply: FastifyReply) {
   const { sub } = request.user as { sub: string };
@@ -17,6 +18,11 @@ export async function create(request: FastifyRequest, reply: FastifyReply) {
 
   const input = createClassSchema.parse(request.body);
   const occurrence = await createClassOccurrence(boxId, input);
+
+  // Aula nova — se o coach já tinha planejado um WOD pra essa data
+  // (planejamento semanal adiantado), aplica agora automaticamente.
+  await applyPendingPlansToClass(occurrence);
+
   return reply.status(201).send(occurrence);
 }
 
