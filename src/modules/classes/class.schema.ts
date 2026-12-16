@@ -31,7 +31,7 @@ export const createWodSchema = z.object({
 
 export type CreateWodInput = z.infer<typeof createWodSchema>;
 
-export const classBlockKindParamSchema = z.enum(["warmup", "skill"]);
+export const classBlockKindParamSchema = z.enum(["warmup", "skill", "advanced"]);
 
 export type ClassBlockKindParam = z.infer<typeof classBlockKindParamSchema>;
 

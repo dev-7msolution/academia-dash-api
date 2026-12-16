@@ -3,7 +3,7 @@ import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../errors/AppError.js";
 import type { ClassBlockKindParam, CreateClassBlockInput, CreateClassInput, CreateWodInput } from "./class.schema.js";
 
-const CLASS_BLOCK_KIND_TO_DB = { warmup: "WARMUP", skill: "SKILL" } as const;
+const CLASS_BLOCK_KIND_TO_DB = { warmup: "WARMUP", skill: "SKILL", advanced: "ADVANCED" } as const;
 
 export async function createClassOccurrence(boxId: string, input: CreateClassInput) {
   const coachMembership = await prisma.boxMembership.findUnique({

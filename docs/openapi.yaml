@@ -471,19 +471,22 @@ paths:
       - name: kind
         in: path
         required: true
-        schema: { type: string, enum: [warmup, skill] }
+        schema: { type: string, enum: [warmup, skill, advanced] }
     post:
       tags: [Classes]
       operationId: createClassBlock
-      summary: Cria o aquecimento ou skill de uma aula (uma vez só por tipo)
+      summary: Cria o aquecimento, skill ou bloco avançado de uma aula (uma vez só por tipo)
       description: |
         Apenas owner ou coach do box. Diferente do WOD, é só informativo:
         título/notas + lista ordenada de movimentos (com `reps`/`note`
         opcionais) — sem `scoreType`, sem lançamento de resultado, não
         entra no ranking.
 
-        Uma aula tem no máximo um bloco de cada `kind` (`warmup` e
-        `skill` são independentes um do outro e do WOD).
+        `advanced` é o bloco alternativo pra quem já domina o Skill da
+        aula (ex: "Quem já faz Rope Climb" treina outro estímulo).
+
+        Uma aula tem no máximo um bloco de cada `kind` (`warmup`, `skill`
+        e `advanced` são independentes entre si e do WOD).
       requestBody:
         required: true
         content:
@@ -500,6 +503,89 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
           description: Esta aula já possui um bloco deste tipo cadastrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
+  /boxes/{boxId}/classes/{classId}/wod-import/parse:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - $ref: "#/components/parameters/classId"
+    post:
+      tags: [Classes]
+      operationId: parseWodText
+      summary: Interpreta um texto solto de WOD (anotação de quadro) em dados estruturados, via IA
+      description: |
+        Apenas owner ou coach do box. Não grava nada no banco — devolve
+        um rascunho (`WodDraft`) pro coach revisar/editar antes de
+        confirmar em `POST .../wod-import/commit`. Precisa de
+        `ANTHROPIC_API_KEY` configurada no backend (500 se ausente).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, minLength: 10, description: "Texto solto do treino, como escrito no quadro do box" }
+      responses:
+        "200":
+          description: Rascunho interpretado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WodDraft" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422":
+          description: Não foi possível interpretar o texto como um WOD
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
+  /boxes/{boxId}/classes/{classId}/wod-import/commit:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+      - $ref: "#/components/parameters/classId"
+    post:
+      tags: [Classes]
+      operationId: commitWodDraft
+      summary: Grava um WodDraft (revisado ou não) como os blocos e o WOD da aula
+      description: |
+        Apenas owner ou coach do box. Recebe o mesmo formato devolvido
+        por `.../wod-import/parse` (o coach pode ter editado campos
+        antes de enviar). Resolve cada `movements[].name` contra o
+        catálogo de movimentos do box — cria um `Movement` novo
+        automaticamente quando o nome não existe ainda. Cria os blocos
+        (`warmup`/`skill`/`advanced`, os que vierem preenchidos) e o
+        WOD — mesmas regras e erros de
+        `POST .../blocks/{kind}` e `POST .../wod` (409 se a aula já
+        tiver bloco ou WOD cadastrado).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WodDraft" }
+      responses:
+        "201":
+          description: Blocos e WOD criados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  warmup: { $ref: "#/components/schemas/ClassBlockDetail" }
+                  skill: { $ref: "#/components/schemas/ClassBlockDetail" }
+                  advanced: { $ref: "#/components/schemas/ClassBlockDetail" }
+                  wod: { type: object, description: "Mesmo formato do POST .../wod" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: A aula já possui um bloco deste tipo ou um WOD cadastrado
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1134,13 +1220,65 @@ components:
       properties:
         id: { type: string, format: uuid }
         classOccurrenceId: { type: string, format: uuid }
-        kind: { type: string, enum: [WARMUP, SKILL] }
+        kind: { type: string, enum: [WARMUP, SKILL, ADVANCED] }
         title: { type: string, nullable: true }
         notes: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         movements:
           type: array
           items: { $ref: "#/components/schemas/ClassBlockMovementDetail" }
+
+    MovementRef:
+      description: Movimento referenciado por nome (não por id) — usado no WodDraft, antes de resolver contra o catálogo.
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: "Rope Climb" }
+        reps: { type: integer, minimum: 1, nullable: true }
+        note: { type: string, nullable: true, description: "Carga, duração ou variação — ex: \"24/16\", \"30 segundos\", \"Legless\"" }
+
+    ClassBlockDraft:
+      type: object
+      required: [movements]
+      properties:
+        title: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        movements:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/MovementRef" }
+
+    WodPartDraft:
+      type: object
+      required: [scoreType, scheme, movements]
+      properties:
+        scoreType:
+          type: string
+          enum: [FOR_TIME, AMRAP, MAX_LOAD, EMOM, ROUNDS_REPS]
+        scheme: { type: string, example: "AMRAP 16min" }
+        timeCapSeconds: { type: integer, minimum: 1, nullable: true }
+        movements:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/MovementRef" }
+
+    WodDraft:
+      description: Formato comum da saída de .../wod-import/parse e da entrada de .../wod-import/commit.
+      type: object
+      required: [wodParts]
+      properties:
+        wodTitle: { type: string, nullable: true }
+        wodNotes:
+          type: string
+          nullable: true
+          description: "Texto livre — principalmente variações de escala por categoria (Rx/Scaled/Iniciante), sem campo estruturado próprio."
+        warmup: { $ref: "#/components/schemas/ClassBlockDraft" }
+        skill: { $ref: "#/components/schemas/ClassBlockDraft" }
+        advanced: { $ref: "#/components/schemas/ClassBlockDraft" }
+        wodParts:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/WodPartDraft" }
 
     WodPartMovementDetail:
       type: object

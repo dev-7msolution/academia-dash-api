@@ -9,6 +9,9 @@ const envSchema = z.object({
     .regex(/^[0-9a-f]{64}$/i, "ENCRYPTION_KEY deve ser uma chave hex de 32 bytes (64 caracteres)"),
   PORT: z.coerce.number().default(3000),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  // Usado só pelo import de WOD por texto livre (src/modules/wod-import).
+  // Opcional pra não quebrar o boot do resto da API quando ausente.
+  ANTHROPIC_API_KEY: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

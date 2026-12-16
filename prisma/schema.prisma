@@ -54,6 +54,9 @@ enum LiveBlockKind {
 enum ClassBlockKind {
   WARMUP
   SKILL
+  // Bloco alternativo pra quem já domina o Skill da aula (ex: "quem já
+  // faz Rope Climb" treina outro estímulo em vez de progressão/escala).
+  ADVANCED
 }
 
 model User {
