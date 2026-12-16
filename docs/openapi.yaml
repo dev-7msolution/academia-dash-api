@@ -393,6 +393,12 @@ paths:
       operationId: listClasses
       summary: Lista as aulas do box
       description: Owner, coach ou aluno do box.
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: "Filtra por um dia específico (fuso America/Sao_Paulo). Sem este parâmetro, lista todas as aulas do box, sem filtro de data."
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$", example: "2026-12-16" }
       responses:
         "200":
           description: Lista de aulas, mais recentes primeiro
@@ -403,6 +409,11 @@ paths:
                 items: { $ref: "#/components/schemas/ClassOccurrenceSummary" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "400":
+          description: Parâmetro date fora do formato YYYY-MM-DD
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /boxes/{boxId}/classes/{classId}:
     parameters:
@@ -508,18 +519,18 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "400": { $ref: "#/components/responses/ValidationError" }
 
-  /boxes/{boxId}/classes/{classId}/wod-import/parse:
+  /boxes/{boxId}/wod-import/parse:
     parameters:
       - $ref: "#/components/parameters/boxId"
-      - $ref: "#/components/parameters/classId"
     post:
       tags: [Classes]
       operationId: parseWodText
       summary: Interpreta um texto solto de WOD (anotação de quadro) em dados estruturados, via IA
       description: |
-        Apenas owner ou coach do box. Não grava nada no banco — devolve
-        um rascunho (`WodDraft`) pro coach revisar/editar antes de
-        confirmar em `POST .../wod-import/commit`. Precisa de
+        Apenas owner ou coach do box. Não grava nada no banco e não
+        depende de uma aula específica — devolve um rascunho
+        (`WodDraft`) pro coach revisar/editar antes de aplicar em uma
+        ou mais aulas via `POST .../wod-import/apply`. Precisa de
         `ANTHROPIC_API_KEY` configurada no backend (500 se ausente).
       requestBody:
         required: true
@@ -546,49 +557,73 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "400": { $ref: "#/components/responses/ValidationError" }
 
-  /boxes/{boxId}/classes/{classId}/wod-import/commit:
+  /boxes/{boxId}/wod-import/apply:
     parameters:
       - $ref: "#/components/parameters/boxId"
-      - $ref: "#/components/parameters/classId"
     post:
       tags: [Classes]
-      operationId: commitWodDraft
-      summary: Grava um WodDraft (revisado ou não) como os blocos e o WOD da aula
+      operationId: applyWodDraft
+      summary: Aplica um WodDraft (revisado ou não) a uma ou mais aulas de uma vez
       description: |
-        Apenas owner ou coach do box. Recebe o mesmo formato devolvido
-        por `.../wod-import/parse` (o coach pode ter editado campos
-        antes de enviar). Resolve cada `movements[].name` contra o
-        catálogo de movimentos do box — cria um `Movement` novo
-        automaticamente quando o nome não existe ainda. Cria os blocos
-        (`warmup`/`skill`/`advanced`, os que vierem preenchidos) e o
-        WOD — mesmas regras e erros de
-        `POST .../blocks/{kind}` e `POST .../wod` (409 se a aula já
-        tiver bloco ou WOD cadastrado).
+        Apenas owner ou coach do box. Pensado pro planejamento semanal:
+        o coach interpreta o texto do treino uma vez (`.../wod-import/parse`)
+        e aplica o mesmo resultado a todas as turmas que seguem o mesmo
+        programa num dia (ex: todos os horários de CROSSFIT de
+        segunda), sem repetir o parse.
+
+        Resolve `movements[].name` contra o catálogo de movimentos do
+        box uma única vez pra todo o lote (cria `Movement` novo quando
+        o nome não existe ainda) e então cria, pra cada
+        `classOccurrenceId`, os blocos (`warmup`/`skill`/`advanced`, os
+        que vierem preenchidos) e o WOD — mesmo conteúdo, registros
+        independentes por aula (cada aula pode ter presença/pontuação
+        diferentes).
+
+        Não aborta o lote inteiro por causa de uma aula problemática:
+        cada item da resposta tem seu próprio `status` — `created`
+        (sucesso), `skipped` (ex: aula já tinha bloco/WOD deste tipo,
+        mesmo erro de `POST .../wod` e `POST .../blocks/{kind}`) ou
+        `not_found` (o id não é uma aula deste box).
+
+        Pra montar a lista de `classOccurrenceIds` (ex: "todas as aulas
+        de hoje"), use `GET /boxes/{boxId}/classes?date=YYYY-MM-DD`.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/WodDraft" }
+            schema:
+              type: object
+              required: [classOccurrenceIds, draft]
+              properties:
+                classOccurrenceIds:
+                  type: array
+                  minItems: 1
+                  items: { type: string, format: uuid }
+                draft: { $ref: "#/components/schemas/WodDraft" }
       responses:
         "201":
-          description: Blocos e WOD criados
+          description: Resultado por aula
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  warmup: { $ref: "#/components/schemas/ClassBlockDetail" }
-                  skill: { $ref: "#/components/schemas/ClassBlockDetail" }
-                  advanced: { $ref: "#/components/schemas/ClassBlockDetail" }
-                  wod: { type: object, description: "Mesmo formato do POST .../wod" }
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [classOccurrenceId, status]
+                      properties:
+                        classOccurrenceId: { type: string, format: uuid }
+                        status: { type: string, enum: [created, skipped, not_found] }
+                        reason: { type: string, description: "Só quando status é skipped" }
+                        warmup: { $ref: "#/components/schemas/ClassBlockDetail" }
+                        skill: { $ref: "#/components/schemas/ClassBlockDetail" }
+                        advanced: { $ref: "#/components/schemas/ClassBlockDetail" }
+                        wod: { type: object, description: "Mesmo formato do POST .../wod — só quando status é created" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: A aula já possui um bloco deste tipo ou um WOD cadastrado
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
         "400": { $ref: "#/components/responses/ValidationError" }
 
   /boxes/{boxId}/classes/{classId}/checkins:
@@ -1263,7 +1298,7 @@ components:
           items: { $ref: "#/components/schemas/MovementRef" }
 
     WodDraft:
-      description: Formato comum da saída de .../wod-import/parse e da entrada de .../wod-import/commit.
+      description: Formato comum da saída de .../wod-import/parse e do campo `draft` em .../wod-import/apply.
       type: object
       required: [wodParts]
       properties:

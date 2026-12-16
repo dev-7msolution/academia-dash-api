@@ -23,10 +23,11 @@ export async function create(request: FastifyRequest, reply: FastifyReply) {
 export async function list(request: FastifyRequest, reply: FastifyReply) {
   const { sub } = request.user as { sub: string };
   const { boxId } = request.params as { boxId: string };
+  const { date } = request.query as { date?: string };
   const box = await getBoxOrThrow(boxId);
   await requireBoxAccess(sub, box);
 
-  const occurrences = await listClassOccurrences(boxId);
+  const occurrences = await listClassOccurrences(boxId, date);
   return reply.send(occurrences);
 }
 

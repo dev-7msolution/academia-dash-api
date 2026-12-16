@@ -103,17 +103,20 @@ function toMovementInputs(movements: WodDraft["wodParts"][number]["movements"], 
   }));
 }
 
-export async function commitWodDraft(boxId: string, classOccurrenceId: string, draft: WodDraft) {
-  const allNames = [
+function collectMovementNames(draft: WodDraft): string[] {
+  return [
     ...(draft.warmup?.movements ?? []),
     ...(draft.skill?.movements ?? []),
     ...(draft.advanced?.movements ?? []),
     ...draft.wodParts.flatMap((part) => part.movements),
   ].map((movement) => movement.name);
+}
 
-  const movementCache = new Map<string, string>();
-  await resolveMovementIds(boxId, allNames, movementCache);
-
+async function createBlocksAndWodForClass(
+  classOccurrenceId: string,
+  draft: WodDraft,
+  movementCache: Map<string, string>,
+) {
   const blocks: Partial<Record<ClassBlockKindParam, Awaited<ReturnType<typeof createClassBlock>>>> = {};
 
   for (const kind of ["warmup", "skill", "advanced"] as const) {
@@ -139,4 +142,52 @@ export async function commitWodDraft(boxId: string, classOccurrenceId: string, d
   });
 
   return { ...blocks, wod };
+}
+
+export type ApplyWodDraftResult =
+  | ({ classOccurrenceId: string; status: "created" } & Awaited<ReturnType<typeof createBlocksAndWodForClass>>)
+  | { classOccurrenceId: string; status: "not_found" }
+  | { classOccurrenceId: string; status: "skipped"; reason: string };
+
+/**
+ * Aplica o mesmo draft a várias aulas de uma vez (ex: todas as turmas de
+ * um dia que seguem o mesmo programa). Resolve o catálogo de movimentos
+ * uma única vez e reaproveita entre todas — não aborta o lote inteiro se
+ * uma aula específica já tiver WOD/bloco (fica "skipped" com o motivo) ou
+ * não pertencer ao box (fica "not_found").
+ */
+export async function applyWodDraftToClasses(
+  boxId: string,
+  classOccurrenceIds: string[],
+  draft: WodDraft,
+): Promise<ApplyWodDraftResult[]> {
+  const classes = await prisma.classOccurrence.findMany({
+    where: { id: { in: classOccurrenceIds }, boxId },
+    select: { id: true },
+  });
+  const foundIds = new Set(classes.map((c) => c.id));
+
+  const movementCache = new Map<string, string>();
+  await resolveMovementIds(boxId, collectMovementNames(draft), movementCache);
+
+  const results: ApplyWodDraftResult[] = [];
+  for (const classOccurrenceId of classOccurrenceIds) {
+    if (!foundIds.has(classOccurrenceId)) {
+      results.push({ classOccurrenceId, status: "not_found" });
+      continue;
+    }
+
+    try {
+      const created = await createBlocksAndWodForClass(classOccurrenceId, draft, movementCache);
+      results.push({ classOccurrenceId, status: "created", ...created });
+    } catch (error) {
+      if (error instanceof AppError) {
+        results.push({ classOccurrenceId, status: "skipped", reason: error.message });
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  return results;
 }

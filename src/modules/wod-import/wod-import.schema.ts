@@ -58,7 +58,12 @@ export const wodDraftSchema = z.object({
 
 export type WodDraft = z.infer<typeof wodDraftSchema>;
 
-// Commit usa o mesmo formato do draft — o front pode deixar o coach revisar/editar antes de salvar.
-export const commitWodDraftSchema = wodDraftSchema;
+// Aplica o mesmo draft (revisado ou não) a uma ou mais aulas — útil pro
+// coach planejar o WOD uma vez pra um dia com várias turmas no mesmo
+// horário/programa, sem repetir o parse+revisão por aula.
+export const applyWodDraftSchema = z.object({
+  classOccurrenceIds: z.array(z.string().uuid()).min(1),
+  draft: wodDraftSchema,
+});
 
-export type CommitWodDraftInput = WodDraft;
+export type ApplyWodDraftInput = z.infer<typeof applyWodDraftSchema>;

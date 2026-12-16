@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../errors/AppError.js";
+import { parseDayRange } from "../../lib/date-range.js";
 import type { ClassBlockKindParam, CreateClassBlockInput, CreateClassInput, CreateWodInput } from "./class.schema.js";
 
 const CLASS_BLOCK_KIND_TO_DB = { warmup: "WARMUP", skill: "SKILL", advanced: "ADVANCED" } as const;
@@ -19,9 +20,11 @@ export async function createClassOccurrence(boxId: string, input: CreateClassInp
   });
 }
 
-export async function listClassOccurrences(boxId: string) {
+export async function listClassOccurrences(boxId: string, date?: string) {
+  const range = date ? parseDayRange(date) : null;
+
   return prisma.classOccurrence.findMany({
-    where: { boxId },
+    where: { boxId, ...(range ? { scheduledAt: { gte: range.start, lte: range.end } } : {}) },
     include: {
       coach: { include: { user: { select: { id: true, name: true } } } },
       wod: true,
