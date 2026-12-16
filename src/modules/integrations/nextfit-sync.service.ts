@@ -31,6 +31,38 @@ function todayRangeBrazil() {
   return { dataInicial: `${today}T00:00:00`, dataFinal: `${today}T23:59:59` };
 }
 
+// Brasil aboliu o horário de verão em 2019 — America/Sao_Paulo é sempre
+// UTC-03:00, sem exceção. Por isso dá pra fixar o offset aqui em vez de
+// calcular via Intl.
+const BRAZIL_UTC_OFFSET = "-03:00";
+
+/** Converte uma data/hora naive do NextFit (horário de Brasília, sem
+ * timezone) para o instante UTC correto. Sem isso, `new Date(...)` assume
+ * o timezone do host rodando o processo — em um host UTC isso faz toda
+ * aula entrar 3h adiantada. */
+function parseNextfitDateTime(naiveDateTime: string): Date {
+  return new Date(`${naiveDateTime}${BRAZIL_UTC_OFFSET}`);
+}
+
+/** Caminho inverso: formata um instante (Date/epoch) como a string naive
+ * em horário de Brasília que o NextFit espera em seus parâmetros de
+ * consulta (`dataInicial`/`dataFinal`). */
+function formatAsNextfitDateTime(date: Date): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}:${get("second")}`;
+}
+
 async function findOrCreateClassOccurrence(boxId: string, agenda: NextfitAgendaItem) {
   const existing = await prisma.classOccurrence.findUnique({
     where: { boxId_nextfitAgendaId: { boxId, nextfitAgendaId: agenda.id } },
@@ -46,7 +78,7 @@ async function findOrCreateClassOccurrence(boxId: string, agenda: NextfitAgendaI
   const created = await prisma.classOccurrence.create({
     data: {
       boxId,
-      scheduledAt: new Date(agenda.dataInicial),
+      scheduledAt: parseNextfitDateTime(agenda.dataInicial),
       nextfitAgendaId: agenda.id,
       title: agenda.descricao,
       coachId: null,
@@ -224,7 +256,7 @@ export async function backfillCheckinChannels(boxId: string): Promise<{ updated:
 
   const timestamps = pending.map((c) => c.classOccurrence.scheduledAt.getTime());
   const oneDayMs = 24 * 60 * 60 * 1000;
-  const toNextfitFormat = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+  const toNextfitFormat = (ms: number) => formatAsNextfitDateTime(new Date(ms));
 
   const agendaItems = await fetchAgenda(apiKey, {
     dataInicial: toNextfitFormat(Math.min(...timestamps) - oneDayMs),
@@ -302,7 +334,7 @@ export async function backfillClassTitles(boxId: string): Promise<{ updated: num
 
   const timestamps = pending.map((c) => c.scheduledAt.getTime());
   const oneDayMs = 24 * 60 * 60 * 1000;
-  const toNextfitFormat = (ms: number) => new Date(ms).toISOString().slice(0, 19);
+  const toNextfitFormat = (ms: number) => formatAsNextfitDateTime(new Date(ms));
 
   const agendaItems = await fetchAgenda(apiKey, {
     dataInicial: toNextfitFormat(Math.min(...timestamps) - oneDayMs),
