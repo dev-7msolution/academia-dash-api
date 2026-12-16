@@ -558,6 +558,47 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /boxes/{boxId}/checkins:
+    parameters:
+      - $ref: "#/components/parameters/boxId"
+    get:
+      tags: [Checkins]
+      operationId: listCheckinsByBox
+      summary: Lista check-ins individuais do box no mês (todas as aulas), com dados do aluno e da aula
+      description: |
+        Owner, coach ou aluno do box. Diferente de
+        `GET /boxes/{boxId}/classes/{classId}/checkins`, que lista por uma
+        única aula — este endpoint varre todas as aulas do box no mês.
+        Útil, por exemplo, pra listar quem fez check-in sem reserva prévia
+        (`?origem=Manual`), com nome do aluno e qual/quando foi a aula.
+        Sem `month`, usa o mês atual.
+      parameters:
+        - name: origem
+          in: query
+          required: false
+          description: "Filtra por canal de origem do check-in sincronizado (ex: Gympass, TotalPass, Manual). Sem efeito em check-ins nativos."
+          schema: { type: string }
+        - name: month
+          in: query
+          required: false
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}$", example: "2026-12" }
+      responses:
+        "200":
+          description: Lista de check-ins do box no mês
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/CheckinWithClass" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "400":
+          description: Parâmetro month fora do formato YYYY-MM
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /boxes/{boxId}/checkins/summary:
     parameters:
       - $ref: "#/components/parameters/boxId"
@@ -1212,6 +1253,19 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/Result"
+
+    CheckinWithClass:
+      description: Checkin acrescido dos dados da aula — usado na listagem por box (sem o `result`).
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Checkin"
+      properties:
+        classOccurrence:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string, nullable: true }
+            scheduledAt: { type: string, format: date-time }
 
     UpsertResultInput:
       type: object

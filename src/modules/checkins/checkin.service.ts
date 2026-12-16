@@ -31,6 +31,22 @@ export async function listCheckins(classOccurrenceId: string, nextfitOrigem?: st
   });
 }
 
+export async function listCheckinsByBox(boxId: string, month: string, nextfitOrigem?: string) {
+  const { start, end } = parseMonthRange(month);
+
+  return prisma.checkin.findMany({
+    where: {
+      classOccurrence: { boxId, scheduledAt: { gte: start, lt: end } },
+      ...(nextfitOrigem ? { nextfitOrigem } : {}),
+    },
+    include: {
+      student: { include: { user: { select: { id: true, name: true } } } },
+      classOccurrence: { select: { id: true, title: true, scheduledAt: true } },
+    },
+    orderBy: { checkedInAt: "desc" },
+  });
+}
+
 export async function getCheckinChannelSummary(boxId: string, month: string) {
   const { start, end } = parseMonthRange(month);
 
