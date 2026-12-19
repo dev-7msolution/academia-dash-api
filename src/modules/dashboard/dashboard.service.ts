@@ -1,55 +1,60 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { parseDayRange } from "../../lib/date-range.js";
 
-export async function getDailyDashboard(boxId: string, date?: string) {
-  const { start, end, date: resolvedDate } = parseDayRange(date);
-
-  const occurrences = await prisma.classOccurrence.findMany({
-    where: { boxId, scheduledAt: { gte: start, lte: end } },
+export const classOccurrenceDashboardInclude = {
+  coach: { include: { user: { select: { id: true, name: true } } } },
+  wod: {
     include: {
-      coach: { include: { user: { select: { id: true, name: true } } } },
-      wod: {
+      parts: {
+        orderBy: { order: "asc" },
         include: {
-          parts: {
-            orderBy: { order: "asc" },
+          movements: { include: { movement: true }, orderBy: { order: "asc" } },
+          results: {
             include: {
-              movements: { include: { movement: true }, orderBy: { order: "asc" } },
-              results: {
-                include: {
-                  checkin: {
-                    include: { student: { include: { user: { select: { id: true, name: true } } } } },
-                  },
-                },
+              checkin: {
+                include: { student: { include: { user: { select: { id: true, name: true } } } } },
               },
             },
           },
         },
       },
-      blocks: {
-        include: { movements: { include: { movement: true }, orderBy: { order: "asc" } } },
-      },
     },
-    orderBy: { scheduledAt: "asc" },
-  });
+  },
+  blocks: {
+    include: { movements: { include: { movement: true }, orderBy: { order: "asc" } } },
+  },
+} satisfies Prisma.ClassOccurrenceInclude;
 
-  const formatBlock = (kind: "WARMUP" | "SKILL", occurrenceBlocks: (typeof occurrences)[number]["blocks"]) => {
-    const block = occurrenceBlocks.find((b) => b.kind === kind);
-    if (!block) return null;
-    return {
-      classBlockId: block.id,
-      title: block.title,
-      notes: block.notes,
-      movements: block.movements.map((blockMovement) => ({
-        movementId: blockMovement.movement.id,
-        name: blockMovement.movement.name,
-        order: blockMovement.order,
-        reps: blockMovement.reps,
-        note: blockMovement.note,
-      })),
-    };
+type ClassOccurrenceWithDashboardData = Prisma.ClassOccurrenceGetPayload<{
+  include: typeof classOccurrenceDashboardInclude;
+}>;
+
+function formatBlock(
+  kind: "WARMUP" | "SKILL",
+  occurrenceBlocks: ClassOccurrenceWithDashboardData["blocks"],
+) {
+  const block = occurrenceBlocks.find((b) => b.kind === kind);
+  if (!block) return null;
+  return {
+    classBlockId: block.id,
+    title: block.title,
+    notes: block.notes,
+    movements: block.movements.map((blockMovement) => ({
+      movementId: blockMovement.movement.id,
+      name: blockMovement.movement.name,
+      order: blockMovement.order,
+      reps: blockMovement.reps,
+      note: blockMovement.note,
+    })),
   };
+}
 
-  const classes = occurrences.map((occurrence) => ({
+// Mesmo formato usado na listagem diária — reaproveitado pelo modo TV
+// (dashboard.live.service.ts) pra embutir o conteúdo completo da aula
+// selecionada, sem depender de ela estar na data corrente.
+export function formatDashboardClass(occurrence: ClassOccurrenceWithDashboardData) {
+  return {
     classOccurrenceId: occurrence.id,
     scheduledAt: occurrence.scheduledAt,
     title: occurrence.title,
@@ -86,7 +91,19 @@ export async function getDailyDashboard(boxId: string, date?: string) {
           })),
         }
       : null,
-  }));
+  };
+}
+
+export async function getDailyDashboard(boxId: string, date?: string) {
+  const { start, end, date: resolvedDate } = parseDayRange(date);
+
+  const occurrences = await prisma.classOccurrence.findMany({
+    where: { boxId, scheduledAt: { gte: start, lte: end } },
+    include: classOccurrenceDashboardInclude,
+    orderBy: { scheduledAt: "asc" },
+  });
+
+  const classes = occurrences.map(formatDashboardClass);
 
   return { boxId, date: resolvedDate, classes };
 }

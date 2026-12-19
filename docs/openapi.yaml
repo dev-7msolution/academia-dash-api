@@ -1735,6 +1735,17 @@ components:
       type: object
       properties:
         classOccurrenceId: { type: string, format: uuid, nullable: true }
+        classItem:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/DailyDashboardClass"
+          description: |
+            Conteúdo completo da aula selecionada (mesmo formato de um item
+            de `DailyDashboardResponse.classes`), independente da aula ser
+            de hoje, de um dia passado ou de um planejamento futuro — quem
+            exibe (TV) não precisa cruzar com `GET .../dashboard/daily`
+            filtrado por data. `null` quando `classOccurrenceId` é `null`.
         activeBlockKind:
           type: string
           enum: [warmup, skill, wod]

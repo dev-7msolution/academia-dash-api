@@ -1,5 +1,6 @@
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../errors/AppError.js";
+import { classOccurrenceDashboardInclude, formatDashboardClass } from "./dashboard.service.js";
 import type { LiveTimerActionInput, SetLiveSelectionInput } from "./dashboard.schema.js";
 
 const TIMER_STATUS_TO_API = {
@@ -35,8 +36,20 @@ async function formatLiveDashboard(
     ? await prisma.wodPart.findUnique({ where: { id: liveState.activeWodPartId } })
     : null;
 
+  // Conteúdo completo da aula embutido aqui (não só o id) pra quem exibe
+  // (TV) não precisar cruzar com a listagem diária, que é filtrada por
+  // data — a aula selecionada pode ser de qualquer dia (planejamento
+  // adiantado ou WOD de um dia que já passou).
+  const classOccurrence = liveState.classOccurrenceId
+    ? await prisma.classOccurrence.findUnique({
+        where: { id: liveState.classOccurrenceId },
+        include: classOccurrenceDashboardInclude,
+      })
+    : null;
+
   return {
     classOccurrenceId: liveState.classOccurrenceId,
+    classItem: classOccurrence ? formatDashboardClass(classOccurrence) : null,
     activeBlockKind: liveState.activeBlockKind ? BLOCK_KIND_TO_API[liveState.activeBlockKind] : null,
     activeWodPartId: liveState.activeWodPartId,
     timer: {
