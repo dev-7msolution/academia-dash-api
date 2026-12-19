@@ -1078,11 +1078,16 @@ paths:
       operationId: applyLiveTimerAction
       summary: Start/pause/reset do cronômetro da aula/parte selecionada no modo TV
       description: |
-        `start` começa (do zero, se `idle`) ou retoma (se `paused`) a
-        contagem; `pause` banca o tempo corrido em `accumulatedSeconds`;
-        `reset` volta para `idle` com `accumulatedSeconds: 0`. Chamar
-        `start` já rodando (ou `pause` já parado) é idempotente — não dá
-        erro, só devolve o estado atual sem alterar nada.
+        `start` a partir de `idle` entra em `countdown` (contagem
+        regressiva fixa de largada, `countdownSeconds`), não direto em
+        `running`; a partir de `paused` retoma direto em `running`.
+        `pause` banca o tempo corrido em `accumulatedSeconds` quando
+        `running`, ou cancela a largada de volta pra `idle` quando
+        `countdown` (não dá pra "pausar" uma contagem regressiva).
+        `reset` volta para `idle` com `accumulatedSeconds: 0` a partir
+        de qualquer estado. Chamar `start` já em `countdown`/`running`
+        (ou `pause` já `idle`/`paused`) é idempotente — não dá erro, só
+        devolve o estado atual sem alterar nada.
       requestBody:
         required: true
         content:
@@ -1759,12 +1764,19 @@ components:
         timer:
           type: object
           properties:
-            status: { type: string, enum: [idle, running, paused] }
+            status:
+              type: string
+              enum: [idle, countdown, running, paused]
+              description: |
+                `countdown` é a contagem regressiva de largada fixa
+                (`countdownSeconds`) que roda antes do cronômetro do WOD
+                em si — `start` a partir de `idle` sempre passa por ela
+                primeiro; retomar de `paused` vai direto pra `running`.
             startedAt:
               type: string
               format: date-time
               nullable: true
-              description: "Instante (ISO) em que o segmento de contagem atual começou; null quando parado (idle/paused)"
+              description: "Instante (ISO) em que o segmento de contagem atual (countdown ou running) começou; null quando parado (idle/paused)"
             accumulatedSeconds:
               type: integer
               description: "Tempo corrido banco de segmentos anteriores (para a matemática de pause/resume)"
@@ -1776,6 +1788,17 @@ components:
               type: integer
               nullable: true
               description: "timeCapSeconds da parte selecionada quando activeBlockKind é `wod`; null em warmup/skill"
+            countdownSeconds:
+              type: integer
+              description: |
+                Duração total (fixa) da contagem regressiva de largada,
+                em segundos. Só é relevante quando `status` é
+                `countdown`: o cliente calcula quanto falta a partir de
+                `startedAt`, do mesmo jeito que já faz para o
+                cronômetro do WOD — quando o tempo decorrido desde
+                `startedAt` ultrapassa `countdownSeconds`, a largada já
+                aconteceu (mesmo que o próximo polling ainda não tenha
+                refletido a troca para `running`).
 
     SetLiveSelectionRequest:
       type: object

@@ -3,8 +3,13 @@ import { AppError } from "../../errors/AppError.js";
 import { classOccurrenceDashboardInclude, formatDashboardClass } from "./dashboard.service.js";
 import type { LiveTimerActionInput, SetLiveSelectionInput } from "./dashboard.schema.js";
 
+// Duração fixa da contagem regressiva de largada, antes do cronômetro do
+// WOD em si começar a contar — ver LiveTimerStatus.COUNTDOWN no schema.
+export const PRE_START_COUNTDOWN_SECONDS = 10;
+
 const TIMER_STATUS_TO_API = {
   IDLE: "idle",
+  COUNTDOWN: "countdown",
   RUNNING: "running",
   PAUSED: "paused",
 } as const;
@@ -58,6 +63,10 @@ async function formatLiveDashboard(
       accumulatedSeconds: liveState.accumulatedSeconds,
       direction: activeWodPart?.timeCapSeconds ? ("down" as const) : ("up" as const),
       durationSeconds: activeWodPart?.timeCapSeconds ?? null,
+      // Só relevante quando status é "countdown" — total da contagem
+      // regressiva de largada (fixo); o cliente calcula quanto falta a
+      // partir de `startedAt`, igual já faz para o cronômetro do WOD.
+      countdownSeconds: PRE_START_COUNTDOWN_SECONDS,
     },
   };
 }
@@ -125,12 +134,20 @@ export async function applyLiveTimerAction(boxId: string, input: LiveTimerAction
   let updated = liveState;
 
   if (input.action === "start") {
-    if (liveState.timerStatus !== "RUNNING") {
+    if (liveState.timerStatus === "IDLE") {
+      // Começa pela contagem regressiva de largada, não direto no
+      // cronômetro do WOD — dá tempo da galera se posicionar.
+      updated = await prisma.boxLiveState.update({
+        where: { boxId },
+        data: { timerStatus: "COUNTDOWN", timerStartedAt: now, accumulatedSeconds: 0 },
+      });
+    } else if (liveState.timerStatus === "PAUSED") {
       updated = await prisma.boxLiveState.update({
         where: { boxId },
         data: { timerStatus: "RUNNING", timerStartedAt: now },
       });
     }
+    // Já em COUNTDOWN ou RUNNING: idempotente, não mexe em nada.
   } else if (input.action === "pause") {
     if (liveState.timerStatus === "RUNNING" && liveState.timerStartedAt) {
       const elapsedSeconds = Math.floor((now.getTime() - liveState.timerStartedAt.getTime()) / 1000);
@@ -141,6 +158,13 @@ export async function applyLiveTimerAction(boxId: string, input: LiveTimerAction
           timerStartedAt: null,
           accumulatedSeconds: liveState.accumulatedSeconds + elapsedSeconds,
         },
+      });
+    } else if (liveState.timerStatus === "COUNTDOWN") {
+      // Não dá pra "pausar" uma contagem regressiva — cancela de volta
+      // pro idle, já que nenhum tempo de WOD foi de fato contado ainda.
+      updated = await prisma.boxLiveState.update({
+        where: { boxId },
+        data: { timerStatus: "IDLE", timerStartedAt: null, accumulatedSeconds: 0 },
       });
     }
   } else {

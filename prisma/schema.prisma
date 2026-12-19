@@ -37,6 +37,10 @@ enum ResultCategory {
 
 enum LiveTimerStatus {
   IDLE
+  // Contagem regressiva de largada (fixa, ver PRE_START_COUNTDOWN_SECONDS em
+  // dashboard.live.service.ts) antes do cronômetro do WOD em si começar —
+  // dá tempo da galera se posicionar quando o coach aperta "iniciar".
+  COUNTDOWN
   RUNNING
   PAUSED
 }
