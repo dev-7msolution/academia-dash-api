@@ -1432,7 +1432,7 @@ components:
       properties:
         movementId: { type: string, format: uuid }
         order: { type: integer, minimum: 1 }
-        reps: { type: integer, minimum: 1, description: "Quantidade de repetições deste movimento na parte, ex: 100 (Double Under)" }
+        reps: { type: string, description: "Repetições ou duração/distância deste movimento, ex: \"100\" (Double Under), \"200m\", \"30 segundos\"" }
         note: { type: string, description: "Info complementar (carga, variação), não a quantidade — ex: \"95/65 lb\", \"sobre a caixa 24/20\"" }
 
     WodPartInput:
@@ -1467,7 +1467,7 @@ components:
       properties:
         movementId: { type: string, format: uuid }
         order: { type: integer, minimum: 1 }
-        reps: { type: integer, minimum: 1 }
+        reps: { type: string }
         note: { type: string }
 
     CreateClassBlockInput:
@@ -1488,7 +1488,7 @@ components:
         classBlockId: { type: string, format: uuid }
         movementId: { type: string, format: uuid }
         order: { type: integer }
-        reps: { type: integer, nullable: true }
+        reps: { type: string, nullable: true }
         note: { type: string, nullable: true }
         movement: { $ref: "#/components/schemas/Movement" }
 
@@ -1511,8 +1511,8 @@ components:
       required: [name]
       properties:
         name: { type: string, example: "Rope Climb" }
-        reps: { type: integer, minimum: 1, nullable: true }
-        note: { type: string, nullable: true, description: "Carga, duração ou variação — ex: \"24/16\", \"30 segundos\", \"Legless\"" }
+        reps: { type: string, nullable: true, description: "Repetições ou duração/distância, como escrito — ex: \"15\", \"200m\", \"30 segundos\"" }
+        note: { type: string, nullable: true, description: "Carga ou variação — ex: \"24/16\", \"Legless\"" }
 
     ClassBlockDraft:
       type: object
@@ -1589,7 +1589,7 @@ components:
         wodPartId: { type: string, format: uuid }
         movementId: { type: string, format: uuid }
         order: { type: integer }
-        reps: { type: integer, nullable: true }
+        reps: { type: string, nullable: true }
         note: { type: string, nullable: true }
         movement: { $ref: "#/components/schemas/Movement" }
 
@@ -1821,7 +1821,7 @@ components:
               movementId: { type: string, format: uuid }
               name: { type: string }
               order: { type: integer }
-              reps: { type: integer, nullable: true }
+              reps: { type: string, nullable: true }
               note: { type: string, nullable: true }
         results:
           type: array
@@ -1852,7 +1852,7 @@ components:
               movementId: { type: string, format: uuid }
               name: { type: string }
               order: { type: integer }
-              reps: { type: integer, nullable: true }
+              reps: { type: string, nullable: true }
               note: { type: string, nullable: true }
 
     DailyDashboardClass:

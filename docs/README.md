@@ -122,7 +122,8 @@ Pontos que não são óbvios só lendo a spec:
      "title": "Skill: Power Clean",
      "notes": "Subir carga a cada 2 reps, técnica > carga",
      "movements": [
-       { "movementId": "...", "order": 1, "reps": 5, "note": "EMOM 10min" }
+       { "movementId": "...", "order": 1, "reps": "5", "note": "EMOM 10min" },
+       { "movementId": "...", "order": 2, "reps": "200m" }
      ]
    }
    ```
