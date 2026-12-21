@@ -6,3 +6,8 @@ export const createMovementSchema = z.object({
 });
 
 export type CreateMovementInput = z.infer<typeof createMovementSchema>;
+
+// Mesma forma do create — editar significa reenviar nome/categoria.
+export const updateMovementSchema = createMovementSchema;
+
+export type UpdateMovementInput = z.infer<typeof updateMovementSchema>;

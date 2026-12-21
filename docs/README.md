@@ -70,6 +70,8 @@ Pontos que não são óbvios só lendo a spec:
    também for treinar (`role: STUDENT`).
 6. `GET /boxes/{boxId}/movements` para listar os movimentos disponíveis
    (ou `POST` nessa mesma rota pra cadastrar um customizado do box).
+   `PUT /boxes/{boxId}/movements/{movementId}` edita um customizado do
+   próprio box (404 pra movimento do catálogo global ou de outro box).
 7. `POST /boxes/{boxId}/classes` (como owner/coach) → cria a aula,
    informando `coachMembershipId` (o id do `BoxMembership` do coach).
 8. `POST /boxes/{boxId}/classes/{classId}/wod` → define o treino do dia
