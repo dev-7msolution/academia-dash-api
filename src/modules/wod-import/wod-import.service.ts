@@ -19,7 +19,7 @@ Convenções de notação comuns:
 - "EMOM x16" = EMOM, 16 rounds totais.
 - Abreviações comuns: KB = Kettlebell, BMU/B.M.U. = Bar Muscle Up, C2B = Chest to Bar, RX = padrão/sem escala, DU = Double Under.
 - Números antes do nome do movimento são repetições (reps), não ordem.
-- Durações de tempo (ex: "30 segundos", "30\"", "30”") NÃO são reps — coloque em "note" do movimento (ex: note: "30 segundos").
+- Durações de tempo (ex: "30 segundos", "30\"", "30”") ou distâncias (ex: "Run 200m") também vão em "reps", como escrito (ex: "30 segundos", "200m") — não em "note".
 - Cargas, alturas ou variações entre parênteses ou após ";" (ex: "24/16", "95/65 lb", "Legless") são "note", não reps.
 - Marcadores de ordem/sequência no texto (ex: "1°", "2°", "a)", "-") NÃO vão em "note" — a ordem dos movimentos no array já é a ordem. Só coloque em "note" informação que não seja repetição nem ordem.
 - O título de um bloco (ex: "warmup.title") não deve ser repetido em "wodTitle" — "wodTitle" é só quando o WOD principal tem um nome próprio e distinto (ex: "Fran", "Murph"). Se não houver, deixe "wodTitle" vazio.

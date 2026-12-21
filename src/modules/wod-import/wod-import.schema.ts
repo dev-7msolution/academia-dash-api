@@ -9,15 +9,14 @@ export type ParseWodTextInput = z.infer<typeof parseWodTextSchema>;
 const movementRefSchema = z.object({
   name: z.string().min(1).describe("Nome do movimento, como escrito no texto (ex: \"Rope Climb\", \"KB Swing\")"),
   reps: z
-    .number()
-    .int()
-    .positive()
+    .string()
+    .min(1)
     .optional()
-    .describe("Quantidade de repetições, somente quando for uma contagem (ex: 15 KB Swing -> 15). NÃO usar para durações de tempo (ex: \"30 segundos\" vai em note, não aqui)."),
+    .describe("Repetições ou duração/distância do movimento, como escrito (ex: \"15\" em 15 KB Swing, \"200m\" em Run 200m, \"30 segundos\")."),
   note: z
     .string()
     .optional()
-    .describe("Info complementar que não é repetição: carga/altura (ex: \"24/16\"), duração (ex: \"30 segundos\"), variação (ex: \"Legless\")"),
+    .describe("Info complementar que não é repetição/duração: carga/altura (ex: \"24/16\"), variação (ex: \"Legless\")"),
 });
 
 const classBlockDraftSchema = z.object({

@@ -229,7 +229,7 @@ model ClassBlockMovement {
   classBlockId String
   movementId   String
   order        Int
-  reps         Int?
+  reps         String?
   note         String?
 
   classBlock ClassBlock @relation(fields: [classBlockId], references: [id])
@@ -306,7 +306,7 @@ model WodPartMovement {
   wodPartId  String
   movementId String
   order      Int
-  reps       Int? // quantidade de repetições deste movimento na parte (ex: 100 Double Under)
+  reps       String? // repetições ou duração deste movimento na parte (ex: "100", "200m", "30 segundos")
   note       String? // info complementar, ex: "95/65 lb", "sobre a caixa 24/20" — não a quantidade
 
   wodPart  WodPart  @relation(fields: [wodPartId], references: [id])

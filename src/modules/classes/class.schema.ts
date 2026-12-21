@@ -11,7 +11,7 @@ export type CreateClassInput = z.infer<typeof createClassSchema>;
 const wodPartMovementSchema = z.object({
   movementId: z.string().uuid(),
   order: z.number().int().positive(),
-  reps: z.number().int().positive().optional(),
+  reps: z.string().min(1).optional(),
   note: z.string().optional(),
 });
 
@@ -44,7 +44,7 @@ export type ClassBlockKindParam = z.infer<typeof classBlockKindParamSchema>;
 const classBlockMovementSchema = z.object({
   movementId: z.string().uuid(),
   order: z.number().int().positive(),
-  reps: z.number().int().positive().optional(),
+  reps: z.string().min(1).optional(),
   note: z.string().optional(),
 });
 

@@ -22,7 +22,7 @@ async function resolveMovementNames(movementIds: string[]): Promise<Map<string, 
 }
 
 function toDraftMovements(
-  movements: { movementId: string; reps?: number; note?: string }[],
+  movements: { movementId: string; reps?: string; note?: string }[],
   nameById: Map<string, string>,
 ) {
   return movements.map((movement) => ({
