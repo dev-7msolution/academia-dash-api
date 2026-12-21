@@ -32,6 +32,31 @@ function todayRangeBrazil() {
   return { dataInicial: `${today}T00:00:00`, dataFinal: `${today}T23:59:59` };
 }
 
+const FUTURE_SYNC_DAYS_AHEAD = 7;
+
+// Mesma lógica de "hoje em Brasília" de `todayRangeBrazil`, mas cobrindo os
+// próximos `FUTURE_SYNC_DAYS_AHEAD` dias — usado só pra pré-criar o
+// calendário (sem check-ins, que não existem pra aulas futuras).
+function futureRangeBrazil() {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
+  const future = new Date();
+  future.setDate(future.getDate() + FUTURE_SYNC_DAYS_AHEAD);
+  const futureDay = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(future);
+
+  return { dataInicial: `${today}T00:00:00`, dataFinal: `${futureDay}T23:59:59` };
+}
+
 // Brasil aboliu o horário de verão em 2019 — America/Sao_Paulo é sempre
 // UTC-03:00, sem exceção. Por isso dá pra fixar o offset aqui em vez de
 // calcular via Intl.
@@ -69,9 +94,19 @@ async function findOrCreateClassOccurrence(boxId: string, agenda: NextfitAgendaI
     where: { boxId_nextfitAgendaId: { boxId, nextfitAgendaId: agenda.id } },
   });
   if (existing) {
-    // Backfill oportunista: aulas sincronizadas antes de "title" existir.
+    // Backfill oportunista de title, e reconciliação de scheduledAt — essa
+    // aula pode ter sido pré-criada pelo sync de calendário futuro e
+    // remarcada no NextFit antes do dia chegar.
+    const expectedScheduledAt = parseNextfitDateTime(agenda.dataInicial);
+    const data: Prisma.ClassOccurrenceUpdateInput = {};
     if (existing.title == null && agenda.descricao) {
-      await prisma.classOccurrence.update({ where: { id: existing.id }, data: { title: agenda.descricao } });
+      data.title = agenda.descricao;
+    }
+    if (existing.scheduledAt.getTime() !== expectedScheduledAt.getTime()) {
+      data.scheduledAt = expectedScheduledAt;
+    }
+    if (Object.keys(data).length > 0) {
+      await prisma.classOccurrence.update({ where: { id: existing.id }, data });
     }
     return { id: existing.id, created: false };
   }
@@ -314,6 +349,55 @@ export async function syncAllConnectedBoxes(): Promise<void> {
       console.log(`[nextfit-sync] box="${box.name}"`, result);
     } catch (error) {
       console.error(`[nextfit-sync] falhou para o box "${box.name}":`, error);
+    }
+  }
+}
+
+export type FutureSyncResult = {
+  skipped: boolean;
+  reason?: string;
+  agendaItemsSeen?: number;
+  classesCreated?: number;
+};
+
+/**
+ * Pré-cria (sem mexer em check-ins) as `ClassOccurrence` dos próximos
+ * `FUTURE_SYNC_DAYS_AHEAD` dias, pra que o coach consiga montar o WOD e
+ * escalar o coach de uma aula de amanhã antes dela "existir" pelo sync
+ * diário de check-ins (que só olha hoje). Roda num job separado e bem menos
+ * frequente — ver `src/jobs/nextfit-future-sync-job.ts`.
+ */
+export async function syncFutureClasses(boxId: string): Promise<FutureSyncResult> {
+  const apiKey = await getDecryptedApiKey(boxId);
+  if (!apiKey) {
+    return { skipped: true, reason: "box não tem integração NextFit conectada" };
+  }
+
+  const agendaItems = await fetchAgenda(apiKey, futureRangeBrazil());
+
+  let classesCreated = 0;
+  for (const agenda of agendaItems) {
+    const classOccurrence = await findOrCreateClassOccurrence(boxId, agenda);
+    if (classOccurrence.created) {
+      classesCreated++;
+    }
+  }
+
+  return { skipped: false, agendaItemsSeen: agendaItems.length, classesCreated };
+}
+
+export async function syncAllConnectedBoxesFutureClasses(): Promise<void> {
+  const boxes = await prisma.box.findMany({
+    where: { nextfitApiKey: { not: null } },
+    select: { id: true, name: true },
+  });
+
+  for (const box of boxes) {
+    try {
+      const result = await syncFutureClasses(box.id);
+      console.log(`[nextfit-future-sync] box="${box.name}"`, result);
+    } catch (error) {
+      console.error(`[nextfit-future-sync] falhou para o box "${box.name}":`, error);
     }
   }
 }
