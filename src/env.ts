@@ -12,6 +12,13 @@ const envSchema = z.object({
   // Usado só pelo import de WOD por texto livre (src/modules/wod-import).
   // Opcional pra não quebrar o boot do resto da API quando ausente.
   ANTHROPIC_API_KEY: z.string().optional(),
+  // Envio de e-mail (src/lib/mailer.ts). Opcional pra não quebrar o boot
+  // antes da key estar configurada no Coolify.
+  SENDGRID_API_KEY: z.string().optional(),
+  EMAIL_FROM_ADDRESS: z.string().email().default("no-reply@7msolution.com.br"),
+  EMAIL_FROM_NAME: z.string().default("meubox7m"),
+  // Usado para montar o link de reset de senha enviado por e-mail.
+  FRONTEND_URL: z.string().url().default("https://meubox.7msolution.com.br"),
 });
 
 export const env = envSchema.parse(process.env);

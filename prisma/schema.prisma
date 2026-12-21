@@ -74,8 +74,26 @@ model User {
 
   boxesOwned  Box[]           @relation("BoxOwner")
   memberships BoxMembership[]
+  passwordResetTokens PasswordResetToken[]
 
   @@map("users")
+}
+
+// Token de recuperação de senha. Guardamos o hash (sha256) do token, nunca o
+// valor puro — o link enviado por e-mail carrega o token em texto claro, só
+// comparamos pelo hash ao receber de volta. `usedAt` invalida reuso mesmo
+// dentro da janela de expiração.
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
 }
 
 // Um owner pode ter vários boxes. Coach e aluno também podem estar em
