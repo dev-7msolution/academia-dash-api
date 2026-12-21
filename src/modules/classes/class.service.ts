@@ -7,6 +7,7 @@ import type {
   CreateClassBlockInput,
   CreateClassInput,
   CreateWodInput,
+  UpdateClassBlockInput,
   UpdateWodInput,
 } from "./class.schema.js";
 
@@ -246,6 +247,51 @@ export async function createClassBlock(
         },
       },
       include: { movements: { include: { movement: true }, orderBy: { order: "asc" } } },
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+      throw new AppError("Algum movementId informado não existe", 400);
+    }
+    throw error;
+  }
+}
+
+export async function updateClassBlock(
+  classOccurrenceId: string,
+  kindParam: ClassBlockKindParam,
+  input: UpdateClassBlockInput,
+) {
+  const kind = CLASS_BLOCK_KIND_TO_DB[kindParam];
+
+  const existing = await prisma.classBlock.findUnique({
+    where: { classOccurrenceId_kind: { classOccurrenceId, kind } },
+  });
+  if (!existing) {
+    throw new AppError(`Esta aula ainda não tem bloco de ${kindParam} cadastrado`, 404);
+  }
+
+  // Bloco não tem resultado/ranking associado (diferente do Wod) — seguro
+  // substituir tudo de uma vez, sem precisar casar por order.
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.classBlockMovement.deleteMany({ where: { classBlockId: existing.id } });
+
+      return tx.classBlock.update({
+        where: { id: existing.id },
+        data: {
+          title: input.title ?? null,
+          notes: input.notes ?? null,
+          movements: {
+            create: input.movements.map((movement) => ({
+              movementId: movement.movementId,
+              order: movement.order,
+              reps: movement.reps,
+              note: movement.note,
+            })),
+          },
+        },
+        include: { movements: { include: { movement: true }, orderBy: { order: "asc" } } },
+      });
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {

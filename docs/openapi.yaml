@@ -555,6 +555,31 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "400": { $ref: "#/components/responses/ValidationError" }
+    put:
+      tags: [Classes]
+      operationId: updateClassBlock
+      summary: Substitui o aquecimento, skill ou bloco avançado de uma aula
+      description: |
+        Apenas owner ou coach do box. A aula precisa já ter um bloco desse
+        `kind` (senão 404 — use o `POST` pra criar). Mesmo formato de corpo
+        do `POST`. Diferente do WOD, bloco não tem resultado/ranking
+        associado, então a substituição é sempre completa (title/notes e
+        todos os movimentos recriados) sem nenhuma restrição de remoção.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateClassBlockInput" }
+      responses:
+        "200":
+          description: Bloco atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClassBlockDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "400": { $ref: "#/components/responses/ValidationError" }
 
   /boxes/{boxId}/wod-import/parse:
     parameters:

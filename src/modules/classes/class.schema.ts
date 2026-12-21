@@ -55,3 +55,8 @@ export const createClassBlockSchema = z.object({
 });
 
 export type CreateClassBlockInput = z.infer<typeof createClassBlockSchema>;
+
+// Substituição completa do bloco — mesma forma do create.
+export const updateClassBlockSchema = createClassBlockSchema;
+
+export type UpdateClassBlockInput = z.infer<typeof updateClassBlockSchema>;

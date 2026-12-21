@@ -5,6 +5,7 @@ import {
   createClassBlockSchema,
   createClassSchema,
   createWodSchema,
+  updateClassBlockSchema,
   updateWodSchema,
 } from "./class.schema.js";
 import {
@@ -13,6 +14,7 @@ import {
   createWod,
   getClassOccurrenceOrThrow,
   listClassOccurrences,
+  updateClassBlock,
   updateWod,
 } from "./class.service.js";
 import { applyPendingPlansToClass } from "../wod-plans/wod-plan.service.js";
@@ -89,4 +91,17 @@ export async function createBlockForClass(request: FastifyRequest, reply: Fastif
   const input = createClassBlockSchema.parse(request.body);
   const block = await createClassBlock(classId, kindParam, input);
   return reply.status(201).send(block);
+}
+
+export async function updateBlockForClass(request: FastifyRequest, reply: FastifyReply) {
+  const { sub } = request.user as { sub: string };
+  const { boxId, classId, kind } = request.params as { boxId: string; classId: string; kind: string };
+  const box = await getBoxOrThrow(boxId);
+  await requireOwnerOrCoach(sub, box);
+  await getClassOccurrenceOrThrow(boxId, classId);
+
+  const kindParam = classBlockKindParamSchema.parse(kind);
+  const input = updateClassBlockSchema.parse(request.body);
+  const block = await updateClassBlock(classId, kindParam, input);
+  return reply.status(200).send(block);
 }

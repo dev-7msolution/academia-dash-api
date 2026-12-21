@@ -49,6 +49,9 @@ Pontos que não são óbvios só lendo a spec:
   resultados já lançados continuam válidos), as novas são criadas, e uma
   parte só pode ser removida (ausente no corpo) se ainda não tiver resultado
   registrado (senão 409).
+- **Blocos (warmup/skill/advanced)**: mesmo esquema de `POST`/`PUT` do WOD,
+  mas sem a trava de remoção — como não têm resultado associado, o `PUT`
+  substitui tudo de uma vez.
 - **`timeCapSeconds`** é só informativo. Não há regra especial pra quem não
   termina um "for time" dentro do cap — o valor lançado é o que o aluno (ou
   coach) decidir registrar.
@@ -97,8 +100,10 @@ Pontos que não são óbvios só lendo a spec:
    pontuação, sem ranking, só título/notas + lista de movimentos:
    `POST /boxes/{boxId}/classes/{classId}/blocks/warmup` e
    `POST /boxes/{boxId}/classes/{classId}/blocks/skill`, cada um uma vez
-   só por aula (409 se já existe). Corpo igual ao do WOD, mas sem
-   `scoreType`/`scheme`:
+   só por aula (409 se já existe). `PUT` no mesmo path edita (404 se ainda
+   não existir) — como bloco não tem resultado associado, a substituição é
+   sempre completa, sem restrição nenhuma de remoção. Corpo igual ao do
+   WOD, mas sem `scoreType`/`scheme`:
    ```json
    {
      "title": "Skill: Power Clean",
