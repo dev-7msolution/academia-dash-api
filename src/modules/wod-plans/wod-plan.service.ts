@@ -31,7 +31,7 @@ export async function createWodPlan(boxId: string, input: CreateWodPlanInput) {
   // nova aparecer pra valer o que já existe agora.
   const classIds = await findMatchingClassIds(boxId, plan.date, plan.title);
   const appliedTo: MaterializeDraftResult[] =
-    classIds.length > 0 ? await materializeDraftForClasses(boxId, classIds, input.draft) : [];
+    classIds.length > 0 ? await materializeDraftForClasses(boxId, classIds, input.draft, plan.id) : [];
 
   return { plan, appliedTo };
 }
@@ -84,7 +84,12 @@ export async function applyPendingPlansToClass(classOccurrence: {
     const plan = specific ?? catchAll;
     if (!plan) return;
 
-    await materializeDraftForClasses(classOccurrence.boxId, [classOccurrence.id], plan.draft as unknown as WodDraft);
+    await materializeDraftForClasses(
+      classOccurrence.boxId,
+      [classOccurrence.id],
+      plan.draft as unknown as WodDraft,
+      plan.id,
+    );
   } catch (error) {
     console.error(`[wod-plans] falhou ao aplicar plano pendente na aula ${classOccurrence.id}:`, error);
   }

@@ -208,10 +208,18 @@ model ClassBlock {
   notes             String?
   createdAt         DateTime       @default(now())
 
+  // Preenchido quando este bloco foi criado por um `apply` que aplicou o
+  // mesmo draft a várias aulas de uma vez (wod-import direto, ou um
+  // WodPlan — nesse caso é o próprio WodPlan.id). Agrupa as aulas "irmãs"
+  // pra edição propagar (ver updateClassBlock em class.service.ts); null
+  // para blocos criados avulsos (POST manual numa única aula).
+  importBatchId String?
+
   classOccurrence ClassOccurrence      @relation(fields: [classOccurrenceId], references: [id])
   movements       ClassBlockMovement[]
 
   @@unique([classOccurrenceId, kind])
+  @@index([importBatchId])
   @@map("class_blocks")
 }
 
@@ -239,9 +247,14 @@ model Wod {
   notes             String?
   createdAt         DateTime @default(now())
 
+  // Mesma ideia do ClassBlock.importBatchId — agrupa Wods criados pelo
+  // mesmo `apply` em lote (ver updateWod em class.service.ts).
+  importBatchId String?
+
   classOccurrence ClassOccurrence @relation(fields: [classOccurrenceId], references: [id])
   parts           WodPart[]
 
+  @@index([importBatchId])
   @@map("wods")
 }
 

@@ -537,6 +537,20 @@ paths:
         - `order` que existia e não veio no corpo → remove a parte, **a
           não ser que ela já tenha resultado lançado** (nesse caso 409 —
           edite a parte em vez de removê-la).
+
+        **Propagação pra aulas vinculadas**: se este WOD veio de um
+        `POST .../wod-import/apply` que aplicou o mesmo draft a várias
+        aulas de uma vez, ou de um `WodPlan` (`POST .../wod-plans`) casado
+        em mais de uma aula da mesma data, a edição é replicada pra **todas
+        elas**, não só pra esta — elas vieram juntas, então ficam
+        sincronizadas. A trava de "parte com resultado" nesse caso
+        considera resultados em **qualquer uma** das aulas vinculadas. Se
+        o WOD veio de um `WodPlan` ainda existente, o `draft` do plano
+        também é atualizado, pra uma aula futura que ainda vai casar com
+        ele (ex: próxima semana) já nascer com o conteúdo editado. A
+        resposta inclui `alsoUpdatedClassOccurrenceIds` com o id das
+        outras aulas que também foram atualizadas (vazio se este WOD não
+        tinha nenhuma vinculada).
       requestBody:
         required: true
         content:
@@ -547,12 +561,20 @@ paths:
           description: WOD atualizado
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/WodDetail" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/WodDetail"
+                  - type: object
+                    properties:
+                      alsoUpdatedClassOccurrenceIds:
+                        type: array
+                        items: { type: string, format: uuid }
+                        description: Outras aulas vinculadas (mesmo lote de import/plano) que também foram atualizadas
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409":
-          description: Tentativa de remover (não presente no corpo) uma parte que já tem resultado registrado
+          description: Tentativa de remover (não presente no corpo) uma parte que já tem resultado registrado, em qualquer aula vinculada
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -611,6 +633,15 @@ paths:
         do `POST`. Diferente do WOD, bloco não tem resultado/ranking
         associado, então a substituição é sempre completa (title/notes e
         todos os movimentos recriados) sem nenhuma restrição de remoção.
+
+        **Propagação pra aulas vinculadas**: mesma regra do `PUT .../wod`
+        — se este bloco veio de um `apply` (wod-import ou WodPlan) que
+        aplicou o mesmo draft a várias aulas de uma vez, a edição é
+        replicada pra todas elas (mesmo `kind`), e o `draft` do WodPlan
+        de origem (se ainda existir) também é atualizado. A resposta
+        inclui `alsoUpdatedClassOccurrenceIds` com o id das outras aulas
+        atualizadas junto (vazio se este bloco não tinha nenhuma
+        vinculada).
       requestBody:
         required: true
         content:
@@ -621,7 +652,15 @@ paths:
           description: Bloco atualizado
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ClassBlockDetail" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ClassBlockDetail"
+                  - type: object
+                    properties:
+                      alsoUpdatedClassOccurrenceIds:
+                        type: array
+                        items: { type: string, format: uuid }
+                        description: Outras aulas vinculadas (mesmo lote de import/plano) que também foram atualizadas
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }

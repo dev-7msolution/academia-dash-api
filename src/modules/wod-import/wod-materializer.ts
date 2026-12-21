@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../errors/AppError.js";
@@ -73,30 +74,40 @@ export async function createBlocksAndWodForClass(
   classOccurrenceId: string,
   draft: WodDraft,
   movementCache: Map<string, string>,
+  importBatchId: string,
 ) {
   const blocks: Partial<Record<ClassBlockKindParam, Awaited<ReturnType<typeof createClassBlock>>>> = {};
 
   for (const kind of ["warmup", "skill", "advanced"] as const) {
     const block = draft[kind];
     if (!block) continue;
-    blocks[kind] = await createClassBlock(classOccurrenceId, kind, {
-      title: orUndefined(block.title),
-      notes: orUndefined(block.notes),
-      movements: toMovementInputs(block.movements, movementCache),
-    });
+    blocks[kind] = await createClassBlock(
+      classOccurrenceId,
+      kind,
+      {
+        title: orUndefined(block.title),
+        notes: orUndefined(block.notes),
+        movements: toMovementInputs(block.movements, movementCache),
+      },
+      importBatchId,
+    );
   }
 
-  const wod = await createWod(classOccurrenceId, {
-    title: orUndefined(draft.wodTitle),
-    notes: orUndefined(draft.wodNotes),
-    parts: draft.wodParts.map((part, index) => ({
-      order: index + 1,
-      scoreType: part.scoreType,
-      scheme: part.scheme,
-      timeCapSeconds: part.timeCapSeconds,
-      movements: toMovementInputs(part.movements, movementCache),
-    })),
-  });
+  const wod = await createWod(
+    classOccurrenceId,
+    {
+      title: orUndefined(draft.wodTitle),
+      notes: orUndefined(draft.wodNotes),
+      parts: draft.wodParts.map((part, index) => ({
+        order: index + 1,
+        scoreType: part.scoreType,
+        scheme: part.scheme,
+        timeCapSeconds: part.timeCapSeconds,
+        movements: toMovementInputs(part.movements, movementCache),
+      })),
+    },
+    importBatchId,
+  );
 
   return { ...blocks, wod };
 }
@@ -111,11 +122,20 @@ export type MaterializeDraftResult =
  * resolve de catálogo de movimentos entre todas. Não aborta o lote inteiro
  * se uma aula específica já tiver WOD/bloco (fica "skipped") ou não
  * pertencer ao box (fica "not_found").
+ *
+ * Todo mundo criado nesta chamada compartilha `importBatchId` — permite
+ * que editar o WOD/bloco de uma aula depois propague pras outras que
+ * receberam o mesmo draft junto (ver updateWod/updateClassBlock em
+ * class.service.ts). Passe o `id` do WodPlan quando vier de um plano
+ * (`createWodPlan`/`applyPendingPlansToClass`) pra que aulas futuras que
+ * ainda vão casar com esse mesmo plano entrem na mesma família; omita pra
+ * um `apply` avulso do wod-import, que gera um lote novo por chamada.
  */
 export async function materializeDraftForClasses(
   boxId: string,
   classOccurrenceIds: string[],
   draft: WodDraft,
+  importBatchId: string = crypto.randomUUID(),
 ): Promise<MaterializeDraftResult[]> {
   const classes = await prisma.classOccurrence.findMany({
     where: { id: { in: classOccurrenceIds }, boxId },
@@ -134,7 +154,7 @@ export async function materializeDraftForClasses(
     }
 
     try {
-      const created = await createBlocksAndWodForClass(classOccurrenceId, draft, movementCache);
+      const created = await createBlocksAndWodForClass(classOccurrenceId, draft, movementCache, importBatchId);
       results.push({ classOccurrenceId, status: "created", ...created });
     } catch (error) {
       if (error instanceof AppError) {

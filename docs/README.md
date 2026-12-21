@@ -52,6 +52,17 @@ Pontos que não são óbvios só lendo a spec:
 - **Blocos (warmup/skill/advanced)**: mesmo esquema de `POST`/`PUT` do WOD,
   mas sem a trava de remoção — como não têm resultado associado, o `PUT`
   substitui tudo de uma vez.
+- **Edição propaga pra aulas vinculadas**: quando o WOD/bloco de uma aula
+  veio de um `apply` que aplicou o mesmo draft a várias aulas de uma vez
+  (`POST .../wod-import/apply` com vários `classOccurrenceIds`, ou um
+  `WodPlan` casado em mais de uma aula da data), todas elas compartilham
+  `importBatchId` por baixo. Editar uma via `PUT .../wod` ou
+  `PUT .../blocks/{kind}` propaga pra todas as outras do mesmo lote (e
+  pro `draft` do `WodPlan` de origem, se ainda existir, pra aulas futuras
+  também nascerem já com a edição). A resposta do `PUT` inclui
+  `alsoUpdatedClassOccurrenceIds` com o id das outras aulas afetadas.
+  Conteúdo criado avulso (`POST` direto numa única aula, sem passar por
+  `apply`) não tem lote — edita só aquela aula, como sempre.
 - **`timeCapSeconds`** é só informativo. Não há regra especial pra quem não
   termina um "for time" dentro do cap — o valor lançado é o que o aluno (ou
   coach) decidir registrar.
