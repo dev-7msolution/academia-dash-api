@@ -31,6 +31,12 @@ export const createWodSchema = z.object({
 
 export type CreateWodInput = z.infer<typeof createWodSchema>;
 
+// Substituição completa do WOD (title/notes/parts/movements) — mesma forma
+// do create, já que editar significa reenviar o WOD inteiro.
+export const updateWodSchema = createWodSchema;
+
+export type UpdateWodInput = z.infer<typeof updateWodSchema>;
+
 export const classBlockKindParamSchema = z.enum(["warmup", "skill", "advanced"]);
 
 export type ClassBlockKindParam = z.infer<typeof classBlockKindParamSchema>;

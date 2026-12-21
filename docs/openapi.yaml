@@ -474,6 +474,43 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "400": { $ref: "#/components/responses/ValidationError" }
+    put:
+      tags: [Classes]
+      operationId: updateWod
+      summary: Substitui o WOD de uma aula (title/notes/parts/movements)
+      description: |
+        Apenas owner ou coach do box. A aula precisa já ter um WOD (senão
+        404 — use `POST .../wod` pra criar). Mesmo formato de corpo do
+        `POST`.
+
+        Partes são casadas com as existentes pelo campo `order`:
+        - `order` que já existia → atualiza no lugar (mesmo `id`, então
+          resultados já lançados nessa parte continuam válidos); os
+          movimentos dela são sempre substituídos por completo.
+        - `order` novo → cria a parte.
+        - `order` que existia e não veio no corpo → remove a parte, **a
+          não ser que ela já tenha resultado lançado** (nesse caso 409 —
+          edite a parte em vez de removê-la).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateWodInput" }
+      responses:
+        "200":
+          description: WOD atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WodDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Tentativa de remover (não presente no corpo) uma parte que já tem resultado registrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "400": { $ref: "#/components/responses/ValidationError" }
 
   /boxes/{boxId}/classes/{classId}/blocks/{kind}:
     parameters:

@@ -43,8 +43,12 @@ Pontos que não são óbvios só lendo a spec:
 - **`myRole` em `GET /boxes`** retorna `OWNER`, `COACH` ou `STUDENT` — mas
   isso é calculado por box; o mesmo usuário pode ver papéis diferentes em
   boxes diferentes (ou não aparecer em um box que não é dele).
-- **WOD é imutável depois de criado** (`POST .../wod` dá 409 se a aula já
-  tiver um). Não existe endpoint de editar/substituir WOD ainda.
+- **WOD**: `POST .../wod` cria (409 se a aula já tiver um). `PUT .../wod`
+  edita o WOD existente (404 se não tiver nenhum) — partes são casadas pelo
+  `order`: as que já existiam são atualizadas no lugar (preserva `id`, então
+  resultados já lançados continuam válidos), as novas são criadas, e uma
+  parte só pode ser removida (ausente no corpo) se ainda não tiver resultado
+  registrado (senão 409).
 - **`timeCapSeconds`** é só informativo. Não há regra especial pra quem não
   termina um "for time" dentro do cap — o valor lançado é o que o aluno (ou
   coach) decidir registrar.

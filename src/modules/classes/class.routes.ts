@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { create, createBlockForClass, createWodForClass, getOne, list } from "./class.controller.js";
+import { create, createBlockForClass, createWodForClass, getOne, list, updateWodForClass } from "./class.controller.js";
 
 export async function classRoutes(app: FastifyInstance) {
   app.addHook("onRequest", app.authenticate);
@@ -8,5 +8,6 @@ export async function classRoutes(app: FastifyInstance) {
   app.get("/boxes/:boxId/classes", list);
   app.get("/boxes/:boxId/classes/:classId", getOne);
   app.post("/boxes/:boxId/classes/:classId/wod", createWodForClass);
+  app.put("/boxes/:boxId/classes/:classId/wod", updateWodForClass);
   app.post("/boxes/:boxId/classes/:classId/blocks/:kind", createBlockForClass);
 }
