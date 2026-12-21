@@ -1182,7 +1182,7 @@ paths:
     put:
       tags: [Dashboard]
       operationId: setLiveSelection
-      summary: Escolhe qual bloco da aula fica "live" (visível na TV) — aquecimento, skill ou uma parte do WOD
+      summary: Escolhe qual bloco da aula fica "live" (visível na TV) — aquecimento, skill, check-ins ou uma parte do WOD
       description: |
         Troca a seleção exibida no modo TV e **reseta o cronômetro para
         `idle`** (zera `accumulatedSeconds`, limpa `startedAt`). Usado
@@ -1193,6 +1193,10 @@ paths:
         esse bloco cadastrado (`POST .../classes/{classId}/blocks/{kind}`),
         senão retorna 400. `wodPartId` só é relevante quando `blockKind`
         é `"wod"` (`null` seleciona a aula sem fixar uma parte específica).
+        `blockKind: "checkins"` nunca dá 400 — a lista de check-ins existe
+        (mesmo vazia) pra qualquer aula; a TV busca os check-ins em
+        `GET .../classes/{classId}/checkins`, usando o
+        `classOccurrenceId` devolvido por este endpoint.
       requestBody:
         required: true
         content:
@@ -1900,14 +1904,20 @@ components:
             filtrado por data. `null` quando `classOccurrenceId` é `null`.
         activeBlockKind:
           type: string
-          enum: [warmup, skill, wod]
+          enum: [warmup, skill, wod, checkins]
           nullable: true
-          description: "Qual dos três blocos da aula está no ar agora; null enquanto nada foi selecionado"
+          description: |
+            O que está no ar agora na TV; null enquanto nada foi
+            selecionado. `checkins` exibe a lista de check-ins da aula
+            (`GET .../classes/{classId}/checkins`, usando o
+            `classOccurrenceId` aqui do lado) — diferente dos outros três,
+            não corresponde a um bloco/WOD cadastrado, só mostra quem já
+            chegou.
         activeWodPartId:
           type: string
           format: uuid
           nullable: true
-          description: "Só tem valor quando activeBlockKind é `wod` — warmup/skill não têm WodPart"
+          description: "Só tem valor quando activeBlockKind é `wod` — warmup/skill/checkins não têm WodPart"
         timer:
           type: object
           properties:
@@ -1930,11 +1940,11 @@ components:
             direction:
               type: string
               enum: [up, down]
-              description: "`down` quando activeBlockKind é `wod` e a parte selecionada tem timeCapSeconds; `up` em warmup/skill ou WOD sem cap (cronômetro livre)"
+              description: "`down` quando activeBlockKind é `wod` e a parte selecionada tem timeCapSeconds; `up` em warmup/skill/checkins ou WOD sem cap (cronômetro livre)"
             durationSeconds:
               type: integer
               nullable: true
-              description: "timeCapSeconds da parte selecionada quando activeBlockKind é `wod`; null em warmup/skill"
+              description: "timeCapSeconds da parte selecionada quando activeBlockKind é `wod`; null em warmup/skill/checkins"
             countdownSeconds:
               type: integer
               description: |
@@ -1954,13 +1964,17 @@ components:
         classOccurrenceId: { type: string, format: uuid }
         blockKind:
           type: string
-          enum: [warmup, skill, wod]
-          description: "Qual dos três blocos da aula fica no ar. Com `warmup`/`skill`, a aula precisa já ter esse bloco cadastrado (400 se não tiver)"
+          enum: [warmup, skill, wod, checkins]
+          description: |
+            O que fica no ar. Com `warmup`/`skill`, a aula precisa já ter
+            esse bloco cadastrado (400 se não tiver). `checkins` nunca dá
+            400 por "não cadastrado" — a lista de check-ins da aula existe
+            (mesmo vazia) sem precisar de nenhum cadastro prévio.
         wodPartId:
           type: string
           format: uuid
           nullable: true
-          description: "Relevante só quando blockKind é `wod` (null seleciona a aula sem fixar parte); ignorado para `warmup`/`skill`"
+          description: "Relevante só quando blockKind é `wod` (null seleciona a aula sem fixar parte); ignorado para `warmup`/`skill`/`checkins`"
 
     LiveTimerActionRequest:
       type: object

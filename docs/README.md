@@ -141,17 +141,22 @@ Pontos que não são óbvios só lendo a spec:
 14. Modo TV (estado compartilhado por box, um coach controla / a TV só
     consulta via polling a cada 2-3s):
     - `GET /boxes/{boxId}/dashboard/live` → aula + bloco selecionado
-      (`activeBlockKind`: `warmup`/`skill`/`wod`) + cronômetro
+      (`activeBlockKind`: `warmup`/`skill`/`wod`/`checkins`) + cronômetro
       (`status`/`startedAt`/`accumulatedSeconds`/`direction`/
       `durationSeconds`). `direction`/`durationSeconds` só vêm de
       `timeCapSeconds` quando `activeBlockKind` é `wod`; em
-      warmup/skill o cronômetro é livre (`up`, sem duração).
+      warmup/skill/checkins o cronômetro é livre (`up`, sem duração) —
+      pra `checkins` fica irrelevante na prática, já que trocar seleção
+      sempre reseta pra `idle`.
     - `PUT /boxes/{boxId}/dashboard/live/selection` com
-      `{ classOccurrenceId, blockKind: "warmup" | "skill" | "wod", wodPartId }`
+      `{ classOccurrenceId, blockKind: "warmup" | "skill" | "wod" | "checkins", wodPartId }`
       → troca o que a TV exibe e reseta o cronômetro para `idle`.
       `wodPartId` só importa quando `blockKind` é `wod` (`null` = aula
       sem parte fixada); selecionar `warmup`/`skill` exige que a aula já
-      tenha esse bloco cadastrado (400 se não tiver).
+      tenha esse bloco cadastrado (400 se não tiver). `checkins` nunca dá
+      400 — a lista de check-ins (`GET .../classes/{classId}/checkins`,
+      usando o `classOccurrenceId` daqui) existe mesmo vazia, sem
+      cadastro prévio.
     - `POST /boxes/{boxId}/dashboard/live/timer` com
       `{ action: "start" | "pause" | "reset" }` → controla o cronômetro
       do bloco/parte selecionado.

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const setLiveSelectionSchema = z.object({
   classOccurrenceId: z.string().uuid(),
-  blockKind: z.enum(["warmup", "skill", "wod"]),
+  blockKind: z.enum(["warmup", "skill", "wod", "checkins"]),
   wodPartId: z.string().uuid().nullable(),
 });
 

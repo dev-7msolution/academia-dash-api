@@ -53,6 +53,7 @@ enum LiveBlockKind {
   WARMUP
   SKILL
   WOD
+  CHECKINS
 }
 
 enum ClassBlockKind {

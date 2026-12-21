@@ -18,12 +18,14 @@ const BLOCK_KIND_TO_API = {
   WARMUP: "warmup",
   SKILL: "skill",
   WOD: "wod",
+  CHECKINS: "checkins",
 } as const;
 
 const BLOCK_KIND_TO_DB = {
   warmup: "WARMUP",
   skill: "SKILL",
   wod: "WOD",
+  checkins: "CHECKINS",
 } as const;
 
 async function ensureLiveState(boxId: string) {
@@ -97,7 +99,10 @@ export async function setLiveSelection(boxId: string, input: SetLiveSelectionInp
       }
       activeWodPartId = input.wodPartId;
     }
-  } else {
+  } else if (input.blockKind !== "checkins") {
+    // "checkins" não tem nada pra validar aqui — a lista de check-ins
+    // sempre "existe" (mesmo vazia) pra qualquer aula, diferente de
+    // warmup/skill que precisam ter sido cadastrados antes.
     const block = await prisma.classBlock.findUnique({
       where: { classOccurrenceId_kind: { classOccurrenceId: input.classOccurrenceId, kind: BLOCK_KIND_TO_DB[input.blockKind] } },
     });
