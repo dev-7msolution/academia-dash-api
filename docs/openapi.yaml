@@ -10,8 +10,9 @@ info:
     mensal, separado por categoria Rx/Scaled).
 
     ## Autenticação
-    Todas as rotas (exceto `/auth/register` e `/auth/login`) exigem um JWT
-    no header `Authorization: Bearer <token>`, obtido no login.
+    Todas as rotas (exceto `/auth/register`, `/auth/login`,
+    `/auth/forgot-password` e `/auth/reset-password`) exigem um JWT no
+    header `Authorization: Bearer <token>`, obtido no login.
 
     ## Papéis e multi-tenancy
     - Um usuário pode ser **owner** de vários boxes (`Box.ownerId`).
@@ -136,6 +137,69 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "400": { $ref: "#/components/responses/ValidationError" }
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      operationId: forgotPassword
+      summary: Solicita o link de recuperação de senha por e-mail
+      description: |
+        Resposta sempre genérica (200), independente de o e-mail existir ou
+        não — evita confirmar pra quem não deveria se um e-mail está
+        cadastrado. Se existir, um e-mail é enviado (via SendGrid) com um
+        link pro front contendo o token de reset (`{FRONTEND_URL}/reset-password?token=...`).
+        Token expira em 30 minutos e é de uso único.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: Solicitação processada (sempre, independente do e-mail existir)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: "Se o e-mail existir, enviaremos um link de recuperação" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      summary: Redefine a senha a partir do token recebido por e-mail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string, description: "Token recebido no link do e-mail (query param ?token=)" }
+                password: { type: string, minLength: 6 }
+      responses:
+        "200":
+          description: Senha atualizada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: "Senha atualizada com sucesso" }
+        "400":
+          description: Token inválido, expirado ou já usado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /users/me:
     get:

@@ -13,7 +13,7 @@ domínio e decisões de negócio por trás de cada regra.
 
 - **Local:** `http://localhost:3000` (`npm run dev` na raiz do projeto)
 - Toda rota exige `Authorization: Bearer <token>`, exceto `/auth/register`,
-  `/auth/login` e `/health`.
+  `/auth/login`, `/auth/forgot-password`, `/auth/reset-password` e `/health`.
 
 ## Modelo de domínio
 
